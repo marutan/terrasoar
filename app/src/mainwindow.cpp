@@ -133,6 +133,7 @@
 #include "ts/vector/vectorstyle.h"
 #include "ts/wms/wmsimageryprovider.h"
 #include "ts/wms/wmssource.h"
+#include "vectorpropertiesdialog.h"
 #include "vessellayers.h"
 
 namespace ts
@@ -146,13 +147,6 @@ constexpr int32_t kmlViewSettleMs = 300;
 
 /** How many NetworkLinks may sit inside each other. */
 constexpr int32_t kmlMostLinkDepth = 8;
-
-/**
- * The most placemarks of one folder listed as entries of their own (a
- * layer each). A folder with more has them all in one layer, Places: a
- * layer per placemark costs its own draws on every tile in view.
- */
-constexpr std::size_t kmlListedPlacemarks = 500;
 
 /**
  * Returns true if @p path is named like an ADS-B recording: .sbs, .avr,
@@ -518,6 +512,11 @@ MainWindow::MainWindow(QWidget* parent)
           &MainWindow::updateKmlRegions);
   connect(m_layers, &QAbstractItemModel::dataChanged, this,
           [this](const QModelIndex& topLeft) { kmlCheckChanged(topLeft); });
+  m_kmlVisibilityTimer = new QTimer(this);
+  m_kmlVisibilityTimer->setSingleShot(true);
+  m_kmlVisibilityTimer->setInterval(0);
+  connect(m_kmlVisibilityTimer, &QTimer::timeout, this,
+          &MainWindow::applyKmlVisibility);
   // Entries removed: their documents go, once for many removed together.
   m_kmlForgetTimer = new QTimer(this);
   m_kmlForgetTimer->setSingleShot(true);
@@ -2168,17 +2167,9 @@ void MainWindow::addKmlChildren(const KmlDocument& document,
                                 const QString& featurePath,
                                 const QModelIndex& collection)
 {
-  // Each placemark an entry of its own where it is, unless the folder has
-  // so many that a layer each would be slow to draw: then they are one
-  // layer (Places) where the first is.
-  const std::size_t count = static_cast<std::size_t>(
-      std::count_if(container.children.begin(), container.children.end(),
-                    [](const KmlFeature& child) {
-                      return child.kind == KmlFeature::Kind::Placemark;
-                    }));
-  const bool listed = count <= kmlListedPlacemarks;
+  // Each placemark an entry of its own where it is, however many: a
+  // file's entries are drawn together (mergeKmlLayers()).
   int32_t next = 0;
-  bool placemarks = false;
   for (std::size_t i = 0; i < container.children.size(); ++i) {
     const KmlFeature& child = container.children[i];
     const QString childPath =
@@ -2198,12 +2189,7 @@ void MainWindow::addKmlChildren(const KmlDocument& document,
       addKmlLink(document, child, childPath, collection, next++);
       break;
     case KmlFeature::Kind::Placemark:
-      if (listed) {
-        addKmlPlace(document, child, childPath, collection, next++);
-      } else if (!placemarks) {
-        placemarks = true;
-        addKmlPlaces(document, featurePath, collection, next++, false);
-      }
+      addKmlPlace(document, child, childPath, collection, next++);
       break;
     }
   }
@@ -2245,10 +2231,15 @@ void MainWindow::addKmlPlace(const KmlDocument& document,
   // The placemark's path as the container: the provider draws it alone.
   definition.source =
       withKmlRevision(kmlLayerSource(document.path, featurePath, false));
-  VectorStyle style;
-  style.fill = QColor(255, 255, 255);
-  style.outline = QColor(255, 255, 255);
-  definition.style = style.toJson();
+  // The same for every placemark (its own styles are its features'): made
+  // once.
+  static const QJsonObject placeStyle = []() {
+    VectorStyle style;
+    style.fill = QColor(255, 255, 255);
+    style.outline = QColor(255, 255, 255);
+    return style.toJson();
+  }();
+  definition.style = placeStyle;
   const QModelIndex layer = m_layers->addLayer(definition, collection, row);
   m_kmlNodes[m_layers->data(layer, LayerTreeModel::NodeIdRole).toString()] = {
       document.path, featurePath};
@@ -2515,6 +2506,54 @@ void MainWindow::addKmlOverlay(const KmlDocument& document,
   }
 }
 
+std::optional<VectorStyle>
+MainWindow::builtinVectorDefaults(const QString& nodeId) const
+{
+  // A built-in vector layer drawn with a style of its own: Shoreline,
+  // Land, the Graticule.
+  const QModelIndex index = m_layers->indexOfId(nodeId);
+  if (!index.isValid() ||
+      m_layers->data(index, LayerTreeModel::IsCollectionRole).toBool()) {
+    return std::nullopt;
+  }
+  const LayerDefinition definition = m_layers->layerDefinition(index);
+  if (definition.origin != LayerOrigin::Builtin ||
+      definition.type != LayerType::Vector) {
+    return std::nullopt;
+  }
+  for (const LayerDefinition& builtin : builtinLayerDefinitions()) {
+    if (builtin.id == definition.id && !builtin.style.isEmpty()) {
+      return VectorStyle::fromJson(builtin.style);
+    }
+  }
+  return std::nullopt;
+}
+
+void MainWindow::showVectorProperties(const QString& nodeId)
+{
+  const std::optional<VectorStyle> defaults = builtinVectorDefaults(nodeId);
+  const QModelIndex index = m_layers->indexOfId(nodeId);
+  if (!defaults || !index.isValid()) {
+    return;
+  }
+  LayerDefinition definition = m_layers->layerDefinition(index);
+  VectorPropertiesDialog dialog(VectorStyle::fromJson(definition.style),
+                                *defaults, m_layers->data(index).toString(),
+                                this);
+  if (dialog.exec() != QDialog::Accepted) {
+    return;
+  }
+  // The rest of the style (labels, point size) as it was.
+  QJsonObject style = definition.style;
+  const QJsonObject chosen = dialog.style().toJson();
+  for (QJsonObject::const_iterator it = chosen.constBegin();
+       it != chosen.constEnd(); ++it) {
+    style.insert(it.key(), it.value());
+  }
+  definition.style = style;
+  m_layers->setLayerDefinition(index, definition);
+}
+
 std::vector<QAction*> MainWindow::nodeActions(const QModelIndex& index,
                                               QObject* parent)
 {
@@ -2536,6 +2575,13 @@ std::vector<QAction*> MainWindow::nodeActions(const QModelIndex& index,
   actions.insert(actions.end(), aircraft.begin(), aircraft.end());
   const std::vector<QAction*> vessels = vesselNodeActions(id, parent);
   actions.insert(actions.end(), vessels.begin(), vessels.end());
+  if (builtinVectorDefaults(id)) {
+    QAction* properties = new QAction(tr("Properties…"), parent);
+    properties->setObjectName(QStringLiteral("vectorPropertiesAction"));
+    connect(properties, &QAction::triggered, this,
+            [this, id]() { showVectorProperties(id); });
+    actions.push_back(properties);
+  }
   if (kmlEntryFeature(id) != nullptr) {
     QAction* properties = new QAction(tr("Properties…"), parent);
     properties->setObjectName(QStringLiteral("kmlEntryPropertiesAction"));
@@ -2554,6 +2600,7 @@ std::vector<QAction*> MainWindow::nodeActions(const QModelIndex& index,
     QAction* save = new QAction(tr("Save As KML or KMZ…"), parent);
     save->setObjectName(QStringLiteral("saveKmlAction"));
     connect(save, &QAction::triggered, this, [this, id]() {
+      applyKmlVisibility();
       QString error;
       const std::optional<KmlDocument> document = kmlNodeDocument(id, &error);
       if (!document) {
@@ -3421,6 +3468,8 @@ bool MainWindow::openProject(const QString& path, QString* errorString)
 
 bool MainWindow::saveProject(const QString& path, QString* errorString)
 {
+  // A document being edited is saved as switched in the tree.
+  applyKmlVisibility();
   Project project;
   project.camera = m_globeView ? m_globeView->controller().camera().pose()
                                : GlobeView::homePose();

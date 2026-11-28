@@ -50,6 +50,7 @@
 #include <QUuid>
 #include <QVBoxLayout>
 
+#include "dashcheckstyle.h"
 #include "ts/layers/layertreemodel.h"
 
 namespace ts
@@ -64,6 +65,8 @@ LayerTreeDock::LayerTreeDock(LayerTreeModel* model, QWidget* parent)
 
   m_view = new QTreeView(content);
   m_view->setObjectName(QStringLiteral("layerTreeView"));
+  // Owned by the dock, so it outlives the view.
+  m_view->setStyle(new DashCheckStyle(this));
   m_view->setModel(m_model);
   m_view->setHeaderHidden(true);
   m_view->setDragDropMode(QAbstractItemView::InternalMove);

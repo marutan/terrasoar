@@ -188,7 +188,7 @@ struct TileStatistics {
  * side. On the finished map of a cylindrical projection a tile is a
  * rectangle, drawn as one column of quads (tileMeshStripIndices()), which
  * costs software renderers a twentieth of the triangles. While the morph
- * factor is above 0 there is no ray-cast globe
+ * factor is above 0, or terrain is shown, there is no ray-cast globe
  * under the tiles, so drawBase() draws the surface colour on them first,
  * and drawGraticule() the graticule. See docs/design/morph.md.
  *
@@ -305,8 +305,9 @@ public:
 
   /**
    * Draws the plain surface colour on the selected tiles, inside the
-   * current pass. Only while the camera's morph factor is above 0 (the
-   * globe itself is ray-cast, not made of tiles); does nothing otherwise.
+   * current pass. Only while the camera's morph factor is above 0 or
+   * terrain is shown (otherwise the globe itself is ray-cast, not made of
+   * tiles); does nothing otherwise.
    * Needed on its own only when something goes between the surface and
    * the layers; otherwise draw() does it without drawing the tiles twice.
    */
@@ -314,8 +315,9 @@ public:
 
   /**
    * Draws the graticule on the selected tiles, inside the current pass,
-   * with the "Graticule" uniform block bound by the caller. Only while
-   * the camera's morph factor is above 0; does nothing otherwise.
+   * with the "Graticule" uniform block bound by the caller, on the ground
+   * when terrain is shown. Only while the camera's morph factor is above
+   * 0 or terrain is shown; does nothing otherwise.
    */
   void drawGraticule();
 

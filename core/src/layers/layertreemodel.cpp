@@ -39,12 +39,25 @@ struct LayerTreeModel::Node {
   Kind kind = Kind::Layer;
   QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
   QString name;
+  /**
+   * A layer: shown. A collection: what it last showed (its state when it
+   * has no children, and what a project keeps).
+   */
   bool visible = true;
+  /** A collection's children whose state is Checked. */
+  int32_t checkedChildren = 0;
+  /** A collection's children whose state is Unchecked. */
+  int32_t uncheckedChildren = 0;
   double opacity = 1.0;
   bool compositeAsGroup = false;
   LayerDefinition definition;
   Node* parent = nullptr;
   std::vector<std::unique_ptr<Node>> children;
+  /**
+   * Where it was last found among its siblings: checked first, so a
+   * folder of 100,000 entries isn't searched each time Qt asks.
+   */
+  mutable std::size_t rowHint = 0;
 
   int32_t row() const
   {
@@ -52,8 +65,12 @@ struct LayerTreeModel::Node {
       return 0;
     }
     const std::vector<std::unique_ptr<Node>>& siblings = parent->children;
+    if (rowHint < siblings.size() && siblings[rowHint].get() == this) {
+      return static_cast<int32_t>(rowHint);
+    }
     for (std::size_t i = 0; i < siblings.size(); ++i) {
       if (siblings[i].get() == this) {
+        rowHint = i;
         return static_cast<int32_t>(i);
       }
     }
@@ -79,15 +96,66 @@ struct LayerTreeModel::Node {
     return alpha;
   }
 
-  bool effectivelyVisible() const
+  /**
+   * A layer's tick; a collection's from its children: Checked if all are,
+   * Unchecked if none is, PartiallyChecked for a mixture.
+   */
+  Qt::CheckState checkState() const
   {
-    for (const Node* n = this; n != nullptr; n = n->parent) {
-      if (!n->visible) {
-        return false;
-      }
+    if (kind == Kind::Layer || children.empty()) {
+      return visible ? Qt::Checked : Qt::Unchecked;
     }
-    return true;
+    const int32_t count = static_cast<int32_t>(children.size());
+    if (checkedChildren == count) {
+      return Qt::Checked;
+    }
+    if (uncheckedChildren == count) {
+      return Qt::Unchecked;
+    }
+    return Qt::PartiallyChecked;
   }
+
+  /** Counts @p state among the children @p delta more times. */
+  void countChild(Qt::CheckState state, int32_t delta)
+  {
+    if (state == Qt::Checked) {
+      checkedChildren += delta;
+    } else if (state == Qt::Unchecked) {
+      uncheckedChildren += delta;
+    }
+  }
+
+  /** Counts its children again, below it first. */
+  void recount()
+  {
+    checkedChildren = 0;
+    uncheckedChildren = 0;
+    for (const std::unique_ptr<Node>& child : children) {
+      child->recount();
+      countChild(child->checkState(), 1);
+    }
+    if (kind == Kind::Collection && !children.empty()) {
+      visible = checkState() != Qt::Unchecked;
+    }
+  }
+
+  /** Switches it and everything below it on or off. */
+  void setAll(bool on)
+  {
+    visible = on;
+    const int32_t count = static_cast<int32_t>(children.size());
+    checkedChildren = on ? count : 0;
+    uncheckedChildren = on ? 0 : count;
+    for (const std::unique_ptr<Node>& child : children) {
+      child->setAll(on);
+    }
+  }
+
+  /**
+   * Shown: a layer that is ticked, a collection with anything ticked
+   * below it (a collection doesn't hide what is ticked inside it).
+   */
+  bool effectivelyVisible() const { return checkState() != Qt::Unchecked; }
 };
 
 namespace
@@ -172,7 +240,7 @@ QVariant LayerTreeModel::data(const QModelIndex& index, int32_t role) const
   case Qt::EditRole:
     return node->name;
   case Qt::CheckStateRole:
-    return node->visible ? Qt::Checked : Qt::Unchecked;
+    return node->checkState();
   case OpacityRole:
     return node->opacity;
   case IsCollectionRole:
@@ -270,10 +338,20 @@ bool LayerTreeModel::setData(const QModelIndex& index, const QVariant& value,
     node->name = value.toString();
     emit dataChanged(index, index, {Qt::DisplayRole, Qt::EditRole});
     return true;
-  case Qt::CheckStateRole:
-    node->visible = value.toInt() == Qt::Checked;
+  case Qt::CheckStateRole: {
+    // A collection: everything below it, on or off (a mixture clicked
+    // turns it all on).
+    const Qt::CheckState before = node->checkState();
+    const bool on = value.toInt() != Qt::Unchecked;
+    if (node->kind == Node::Kind::Collection) {
+      node->setAll(on);
+    } else {
+      node->visible = on;
+    }
+    childStateChanged(node, before);
     emitSubtreeChanged(index);
     return true;
+  }
   case OpacityRole:
     node->opacity = std::clamp(value.toDouble(), 0.0, 1.0);
     emitSubtreeChanged(index);
@@ -321,6 +399,37 @@ void LayerTreeModel::stackChanged()
     return;
   }
   emit layerStackChanged();
+}
+
+void LayerTreeModel::childStateChanged(const Node* child, Qt::CheckState before)
+{
+  Node* parent = child->parent;
+  if (parent == nullptr) {
+    return;
+  }
+  const Qt::CheckState parentBefore = parent->checkState();
+  parent->countChild(before, -1);
+  parent->countChild(child->checkState(), 1);
+  collectionChanged(parent, parentBefore);
+}
+
+void LayerTreeModel::collectionChanged(Node* collection, Qt::CheckState before)
+{
+  // Up the tree while the shown state changes: each collection's box
+  // follows its children.
+  if (collection == m_root.get()) {
+    return;
+  }
+  const Qt::CheckState after = collection->checkState();
+  if (!collection->children.empty()) {
+    collection->visible = after != Qt::Unchecked;
+  }
+  if (after == before) {
+    return;
+  }
+  const QModelIndex index = indexOf(collection);
+  emit dataChanged(index, index, {Qt::CheckStateRole, EffectivelyVisibleRole});
+  childStateChanged(collection, before);
 }
 
 void LayerTreeModel::emitSubtreeChanged(const QModelIndex& index)
@@ -405,12 +514,23 @@ QModelIndex LayerTreeModel::insertNode(std::unique_ptr<Node> node,
   }
   const int32_t position =
       std::clamp(row, 0, static_cast<int32_t>(parentNode->children.size()));
+  // Into a collection that is all off: off too (so what it hid stays
+  // hidden, a NetworkLink's document loaded into it included).
+  const Qt::CheckState parentBefore = parentNode->checkState();
+  if (parentNode != m_root.get() && parentBefore == Qt::Unchecked) {
+    node->setAll(false);
+  } else {
+    node->recount();
+  }
   beginInsertRows(parent, position, position);
   node->parent = parentNode;
   Node* raw = node.get();
+  node->rowHint = static_cast<std::size_t>(position);
+  parentNode->countChild(raw->checkState(), 1);
   parentNode->children.insert(parentNode->children.begin() + position,
                               std::move(node));
   endInsertRows();
+  collectionChanged(parentNode, parentBefore);
   stackChanged();
   return indexOf(raw);
 }
@@ -443,9 +563,12 @@ bool LayerTreeModel::removeNode(const QModelIndex& index)
   Node* node = nodeAt(index);
   Node* parentNode = node->parent;
   const int32_t row = node->row();
+  const Qt::CheckState parentBefore = parentNode->checkState();
+  parentNode->countChild(node->checkState(), -1);
   beginRemoveRows(index.parent(), row, row);
   parentNode->children.erase(parentNode->children.begin() + row);
   endRemoveRows();
+  collectionChanged(parentNode, parentBefore);
   stackChanged();
   return true;
 }
@@ -478,13 +601,24 @@ bool LayerTreeModel::moveNode(const QModelIndex& index,
                      destinationChild)) {
     return false;
   }
+  // It keeps its own state; both collections' boxes follow.
+  const Qt::CheckState state = node->checkState();
+  const Qt::CheckState sourceBefore = source->checkState();
+  const Qt::CheckState destinationBefore = destination->checkState();
   std::unique_ptr<Node> moving =
       std::move(source->children[static_cast<std::size_t>(sourceRow)]);
   source->children.erase(source->children.begin() + sourceRow);
+  source->countChild(state, -1);
   moving->parent = destination;
+  moving->rowHint = static_cast<std::size_t>(finalRow);
   destination->children.insert(destination->children.begin() + finalRow,
                                std::move(moving));
+  destination->countChild(state, 1);
   endMoveRows();
+  if (source != destination) {
+    collectionChanged(source, sourceBefore);
+    collectionChanged(destination, destinationBefore);
+  }
   emitSubtreeChanged(indexOf(node));
   return true;
 }
@@ -493,6 +627,7 @@ void LayerTreeModel::clear()
 {
   beginResetModel();
   m_root->children.clear();
+  m_root->recount();
   endResetModel();
   stackChanged();
 }
@@ -542,8 +677,12 @@ private:
   void visit(const LayerTreeModel& model, const QModelIndex& index,
              Inherited inherited)
   {
-    if (model.data(index, Qt::CheckStateRole).toInt() != Qt::Checked ||
-        !inherited.visible) {
+    // A layer is drawn when ticked; a collection when anything in it is.
+    const bool collection =
+        model.data(index, LayerTreeModel::IsCollectionRole).toBool();
+    const int32_t state = model.data(index, Qt::CheckStateRole).toInt();
+    if (!inherited.visible ||
+        (collection ? state == Qt::Unchecked : state != Qt::Checked)) {
       // Hidden, but its elevation layers still count (see
       // LayerStack::elevation).
       if (model.data(index, LayerTreeModel::IsCollectionRole).toBool()) {
@@ -645,8 +784,9 @@ QJsonArray nodesToJson(const LayerTreeModel& model, const QModelIndex& parent)
     json.insert(QStringLiteral("id"),
                 model.data(index, LayerTreeModel::NodeIdRole).toString());
     json.insert(QStringLiteral("name"), model.data(index).toString());
+    // A collection with anything on is saved on (only all off is off).
     json.insert(QStringLiteral("visible"),
-                model.data(index, Qt::CheckStateRole).toInt() == Qt::Checked);
+                model.data(index, Qt::CheckStateRole).toInt() != Qt::Unchecked);
     json.insert(QStringLiteral("opacity"),
                 model.data(index, LayerTreeModel::OpacityRole).toDouble());
     if (collection) {
@@ -716,8 +856,13 @@ bool nodesFromJson(const QJsonArray& array, NodeType& parent, QString* error)
     } else if (!nodesFromJson(json.value(QStringLiteral("children")).toArray(),
                               *node, error)) {
       return false;
+    } else if (!node->visible) {
+      // Saved off: everything in it is off (as projects from before a
+      // collection's box followed its children drew it).
+      node->setAll(false);
     }
     node->parent = &parent;
+    node->rowHint = parent.children.size();
     parent.children.push_back(std::move(node));
   }
   return true;
@@ -732,6 +877,7 @@ bool LayerTreeModel::fromJson(const QJsonArray& json, QString* errorString)
   if (!nodesFromJson(json, *root, errorString)) {
     return false;
   }
+  root->recount();
   beginResetModel();
   m_root = std::move(root);
   endResetModel();

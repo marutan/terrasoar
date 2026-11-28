@@ -7,8 +7,26 @@ All notable changes to Terra Soar. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Properties… on the Graticule, Shoreline and Land layers (right-click in
+  the Layers panel): their line colour and width, or fill colour, with
+  Restore Defaults. Projects keep the colours.
+
+### Changed
+
+- A collection's tick box in the Layers panel now follows what is in it:
+  ticking or unticking it switches everything inside on or off, and when
+  some of it is on and some off it shows a dash, which turns it all on
+  when clicked. Projects saved before open as they were drawn.
+- KML and KMZ files in the Layers panel list every place, however many a
+  folder has: a folder of more than 500 is no longer one Places entry.
+  (A folder the file asks to show as one item still is.)
+
 ### Fixed
 
+- In the 3D view with terrain on, the graticule (and the globe's colour
+  under transparent imagery) wasn't drawn: it now lies on the ground.
 - Opening a very large KML or KMZ file (tens of thousands of placemarks
   in many folders) no longer locks up the program: a file of 90,000
   placemarks opens in seconds. Switching such a file on no longer makes

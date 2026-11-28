@@ -14,6 +14,7 @@ python3 tools/checks/check_format.py --fix # reformat in place
 | Formatting | `check_format.py` | Any difference from `clang-format` 18 output |
 | Include order | `check_include_order.py` | Includes out of group order, or groups not separated |
 | No `auto` | `check_no_auto.py` | The `auto` keyword anywhere |
+| No `QTRY_` | `check_no_qtry.py` | Qt Test's `QTRY_VERIFY`, `QTRY_COMPARE` or any other `QTRY_` macro ([why](#compiler-warnings)) |
 | Fixed-width integers | `check_int_types.py` | `short`, `int`, `long`, `long long` (signed or unsigned), or an `L`/`LL` literal |
 | Translatable strings | `check_translatable.py` | A literal passed to a user-visible API without `tr()`; a `QCoreApplication::translate()` context that isn't a literal (lupdate can't read a variable) |
 | Licence audit | `check_notices.py` | A Qt module, linked library or data source missing from `THIRD_PARTY_NOTICES` |
@@ -92,6 +93,29 @@ Don't use Qt Test's `QTRY_VERIFY`/`QTRY_COMPARE`: in Qt 6.8 they expand,
 in our own code, to a `std::chrono` count narrowed to `int`, which GCC's
 `-Wconversion` rejects. Write
 `QVERIFY(QTest::qWaitFor([&]() { return condition; }, 5000))` instead.
+
+Don't check with `QVERIFY`, `QVERIFY2` or `QCOMPARE` that a pointer,
+`std::optional` or smart pointer is set before using it. The static
+analysers don't know that a failed check ends the test, so every use after
+it is reported as a possible null dereference or unchecked optional access.
+Test it with `if` and end the test with `QFAIL`, which they do understand:
+
+```cpp
+ts::BalloonWindow* balloon = window.balloonWindow();
+if (balloon == nullptr) {
+  QFAIL("no balloon");
+}
+QVERIFY(balloon->isVisible());
+
+std::optional<ts::KmlDocument> parsed = ts::parseKml(xml, QString(), &error);
+if (!parsed) {
+  QFAIL(qPrintable(error));
+}
+```
+
+Where one check says everything, a single condition is fine:
+`QVERIFY(read && read->styleIndex.isBuilt())`. `QVERIFY` stays the way to
+check a plain condition.
 
 With `-Wconversion` and `-Wsign-conversion`, write conversions out:
 `static_cast<std::size_t>(i)`, `static_cast<double>(list.size())`,

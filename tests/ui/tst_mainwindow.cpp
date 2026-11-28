@@ -58,7 +58,9 @@
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QStyle>
 #include <QStyleHints>
+#include <QStyleOptionViewItem>
 #include <QTabWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -141,6 +143,7 @@
 #include "ts/wms/wmsimageryprovider.h"
 #include "ts/wms/wmssource.h"
 #include "userguide.h"
+#include "vectorpropertiesdialog.h"
 #include "vessellayers.h"
 #include "vesselwindows.h"
 #include "wmscataloguefile.h"
@@ -470,6 +473,34 @@ bool helpKeyOpens(QDialog* dialog, const QString& target)
                       shown->currentPage() == ts::userguide::pageUrl(target);
   dialog->hide();
   return opened;
+}
+
+/**
+ * Runs Properties… from @p index's menu in @p dock, @p edit doing in the
+ * dialog what the user would; false if the menu has no such action.
+ */
+bool runVectorProperties(
+    ts::MainWindow& window, ts::LayerTreeDock& dock, const QModelIndex& index,
+    const std::function<void(ts::VectorPropertiesDialog&)>& edit)
+{
+  QMenu* menu = dock.contextMenu(index);
+  QAction* action =
+      menu == nullptr
+          ? nullptr
+          : menu->findChild<QAction*>(QStringLiteral("vectorPropertiesAction"));
+  if (action == nullptr) {
+    return false;
+  }
+  QTimer::singleShot(0, &window, [&edit]() {
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+      if (ts::VectorPropertiesDialog* dialog =
+              qobject_cast<ts::VectorPropertiesDialog*>(widget)) {
+        edit(*dialog);
+      }
+    }
+  });
+  action->trigger();
+  return true;
 }
 
 } // namespace
@@ -3749,10 +3780,202 @@ private slots:
     QCOMPARE(view->billboards().size(), std::size_t{100000});
   }
 
+  void collectionTickClicks()
+  {
+    // Clicking a collection's box in the Layers panel: a dash (some of it
+    // on) turns everything in it on; ticked, everything off; a layer's
+    // own box switches it alone and the collection shows a dash.
+    ts::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();
+    if (dock == nullptr) {
+      QFAIL("no layer dock");
+    }
+    QTreeView* view = dock->view();
+    ts::LayerTreeModel* model = window.layerModel();
+    const QModelIndex folder = model->addCollection(QStringLiteral("Folder"));
+    for (int32_t i = 0; i < 3; ++i) {
+      ts::LayerDefinition definition;
+      definition.id = QStringLiteral("solid:%1").arg(i);
+      definition.origin = ts::LayerOrigin::User;
+      definition.type = ts::LayerType::Imagery;
+      definition.name = QStringLiteral("Solid %1").arg(i);
+      definition.source =
+          QJsonObject{{QStringLiteral("kind"), QStringLiteral("solid")},
+                      {QStringLiteral("color"), QStringLiteral("#40ff0000")},
+                      {QStringLiteral("tileSize"), 64}};
+      model->addLayer(definition, folder, i);
+    }
+    view->expand(folder);
+    QCoreApplication::processEvents();
+    const std::function<void(const QModelIndex&)> clickBox =
+        [view](const QModelIndex& index) {
+          QStyleOptionViewItem option;
+          option.initFrom(view);
+          option.rect = view->visualRect(index);
+          option.features |= QStyleOptionViewItem::HasCheckIndicator;
+          const QRect box = view->style()->subElementRect(
+              QStyle::SE_ItemViewItemCheckIndicator, &option, view);
+          QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier,
+                            box.center());
+        };
+    const std::function<int32_t(const QModelIndex&)> state =
+        [model](const QModelIndex& index) {
+          return model->data(index, Qt::CheckStateRole).toInt();
+        };
+    const QModelIndex second = model->index(1, 0, folder);
+    clickBox(second);
+    QCOMPARE(state(second), static_cast<int32_t>(Qt::Unchecked));
+    QCOMPARE(state(folder), static_cast<int32_t>(Qt::PartiallyChecked));
+    // The dash: all on.
+    clickBox(folder);
+    QCOMPARE(state(folder), static_cast<int32_t>(Qt::Checked));
+    for (int32_t i = 0; i < 3; ++i) {
+      QCOMPARE(state(model->index(i, 0, folder)),
+               static_cast<int32_t>(Qt::Checked));
+    }
+    // Ticked: all off.
+    clickBox(folder);
+    for (int32_t i = 0; i < 3; ++i) {
+      QCOMPARE(state(model->index(i, 0, folder)),
+               static_cast<int32_t>(Qt::Unchecked));
+    }
+    QCOMPARE(state(folder), static_cast<int32_t>(Qt::Unchecked));
+    const QString shots = qEnvironmentVariable("TS_UI_SCREENSHOTS");
+    if (!shots.isEmpty()) {
+      clickBox(model->index(0, 0, folder));
+      QCoreApplication::processEvents();
+      dock->grab().save(
+          QDir(shots).filePath(QStringLiteral("collection-dash.png")));
+    }
+  }
+
+  void builtinVectorProperties()
+  {
+    // Properties… on the Graticule, Shoreline and Land: their line colour
+    // and width, or their fill, chosen in a dialog; Cancel keeps the
+    // style, Restore Defaults puts the built-in one back. Other entries
+    // have no such action.
+    ts::MainWindow window;
+    ts::LayerTreeModel* model = window.layerModel();
+    ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();
+    if (dock == nullptr) {
+      QFAIL("no layer dock");
+    }
+    for (const ts::LayerDefinition& definition :
+         ts::builtinLayerDefinitions()) {
+      if (definition.id == QLatin1String("builtin:land") ||
+          definition.id == QLatin1String("builtin:shoreline")) {
+        model->addLayer(definition);
+      }
+    }
+    const std::function<QModelIndex(const QString&)> find =
+        [model](const QString& id) {
+          for (int32_t row = 0; row < model->rowCount(); ++row) {
+            const QModelIndex index = model->index(row, 0);
+            if (model->layerDefinition(index).id == id) {
+              return index;
+            }
+          }
+          return QModelIndex();
+        };
+    const std::function<ts::VectorStyle(const QString&)> style =
+        [&](const QString& id) {
+          return ts::VectorStyle::fromJson(
+              model->layerDefinition(find(id)).style);
+        };
+    // Properties… on @p id, @p edit doing what the user would.
+    const std::function<bool(
+        const QString&,
+        const std::function<void(ts::VectorPropertiesDialog&)>&)>
+        properties =
+            [&](const QString& id,
+                const std::function<void(ts::VectorPropertiesDialog&)>& edit) {
+              return runVectorProperties(window, *dock, find(id), edit);
+            };
+    const QString graticule = QStringLiteral("builtin:graticule");
+    const QString land = QStringLiteral("builtin:land");
+    const QString shoreline = QStringLiteral("builtin:shoreline");
+
+    // The Graticule: its lines.
+    QVERIFY(properties(graticule, [](ts::VectorPropertiesDialog& dialog) {
+      QVERIFY(!dialog.hasFillControls());
+      QDoubleSpinBox* width = dialog.widthBox();
+      if (!dialog.hasLineControls() || width == nullptr) {
+        QFAIL("no line controls");
+      }
+      dialog.setLineColor(QColor(255, 0, 0));
+      width->setValue(2.5);
+      const QString shots = qEnvironmentVariable("TS_UI_SCREENSHOTS");
+      if (!shots.isEmpty()) {
+        dialog.grab().save(
+            QDir(shots).filePath(QStringLiteral("vector-properties.png")));
+      }
+      dialog.accept();
+    }));
+    QCOMPARE(style(graticule).outline, QColor(255, 0, 0));
+    QCOMPARE(style(graticule).outlineWidthPx, 2.5);
+    // Land: its fill; Cancel changes nothing.
+    QVERIFY(properties(land, [](ts::VectorPropertiesDialog& dialog) {
+      QVERIFY(dialog.hasFillControls());
+      QVERIFY(!dialog.hasLineControls());
+      dialog.setFillColor(QColor(0, 128, 0));
+      dialog.reject();
+    }));
+    QCOMPARE(style(land).fill, QColor(0xc8, 0xb9, 0x8f));
+    QVERIFY(properties(land, [](ts::VectorPropertiesDialog& dialog) {
+      dialog.setFillColor(QColor(0, 128, 0, 200));
+      dialog.accept();
+    }));
+    QCOMPARE(style(land).fill, QColor(0, 128, 0, 200));
+    // Shoreline: lines; Restore Defaults puts back what was changed.
+    QVERIFY(properties(shoreline, [](ts::VectorPropertiesDialog& dialog) {
+      QVERIFY(dialog.hasLineControls());
+      dialog.setLineColor(QColor(0, 0, 255));
+      dialog.accept();
+    }));
+    QCOMPARE(style(shoreline).outline, QColor(0, 0, 255));
+    QVERIFY(properties(graticule, [](ts::VectorPropertiesDialog& dialog) {
+      dialog.restoreDefaults();
+      dialog.accept();
+    }));
+    QCOMPARE(style(graticule).outline, QColor(0xdf, 0xe6, 0xf0, 0xb3));
+    QCOMPARE(style(graticule).outlineWidthPx, 1.0);
+    // The colours are kept in a project.
+    const QJsonArray saved = model->toJson();
+    ts::LayerTreeModel restored;
+    QString error;
+    QVERIFY2(restored.fromJson(saved, &error), qPrintable(error));
+    bool found = false;
+    for (int32_t row = 0; row < restored.rowCount(); ++row) {
+      const ts::LayerDefinition definition =
+          restored.layerDefinition(restored.index(row, 0));
+      if (definition.id == land) {
+        QCOMPARE(ts::VectorStyle::fromJson(definition.style).fill,
+                 QColor(0, 128, 0, 200));
+        found = true;
+      }
+    }
+    QVERIFY(found);
+    // An imagery layer has no such action.
+    QModelIndex imagery;
+    for (int32_t row = 0; row < model->rowCount(); ++row) {
+      if (model->layerDefinition(model->index(row, 0)).type ==
+          ts::LayerType::Imagery) {
+        imagery = model->index(row, 0);
+      }
+    }
+    QVERIFY(imagery.isValid());
+    QMenu* menu = dock->contextMenu(imagery);
+    QVERIFY(menu == nullptr || menu->findChild<QAction*>(QStringLiteral(
+                                   "vectorPropertiesAction")) == nullptr);
+  }
+
   void kmlItemEntries()
   {
     // Each placemark of a folder is an entry of its own, named after it
-    // (or its kind); a folder of very many has them in one Places layer.
+    // (or its kind), however many the folder has.
     // Properties… on an entry changes the element: a file opened as it is
     // becomes the editable copy, but only if something changes.
     QTemporaryDir directory;
@@ -3797,9 +4020,9 @@ private slots:
     QCOMPARE(model->data(polygon, Qt::CheckStateRole).toInt(),
              static_cast<int32_t>(Qt::Unchecked));
     const QModelIndex many = model->index(1, 0, document);
-    QCOMPARE(model->rowCount(many), 1);
-    QCOMPARE(model->data(model->index(0, 0, many)).toString(),
-             QStringLiteral("Places"));
+    QCOMPARE(model->rowCount(many), 501);
+    QCOMPARE(model->data(model->index(500, 0, many)).toString(),
+             QStringLiteral("Placemark"));
 
     // Properties… for an element's entry, not for a folder's.
     ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();

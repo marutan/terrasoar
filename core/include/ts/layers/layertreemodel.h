@@ -142,7 +142,10 @@ public:
     NodeIdRole,
     /** Product of the entry's and its ancestors' opacities, double. */
     EffectiveOpacityRole,
-    /** True if the entry and all its ancestors are visible. */
+    /**
+     * True if it is drawn: a layer ticked, a collection with anything
+     * ticked inside it.
+     */
     EffectivelyVisibleRole,
     /** LayerType of a layer as int; −1 for collections. */
     LayerTypeRole,
@@ -287,6 +290,10 @@ private:
   QModelIndex insertNode(std::unique_ptr<Node> node, const QModelIndex& parent,
                          int32_t row);
   void emitSubtreeChanged(const QModelIndex& index);
+  /** @p child's state was @p before: its collection's box follows. */
+  void childStateChanged(const Node* child, Qt::CheckState before);
+  /** @p collection's state was @p before: it and those above follow. */
+  void collectionChanged(Node* collection, Qt::CheckState before);
   /** Emits layerStackChanged(), or notes it for the batch. */
   void stackChanged();
   void emitDataChangedBelow(const QModelIndex& index);

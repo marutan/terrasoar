@@ -905,6 +905,8 @@ bool MainWindow::saveKmlDocument(const QString& key, const QString& path)
 
 bool MainWindow::saveKmlActive(bool as)
 {
+  // What was switched in the tree is in the file.
+  applyKmlVisibility();
   const QString key = activeKmlDocument();
   KmlEditDocument* document = kmlEditDocument(key);
   if (document == nullptr) {
@@ -1416,6 +1418,28 @@ void MainWindow::openKmlProjectEntries(const QJsonArray& entries)
   updateKmlActions();
 }
 
+void MainWindow::applyKmlVisibility()
+{
+  std::map<QString, std::map<QString, bool>> changes;
+  changes.swap(m_kmlVisibility);
+  for (const std::pair<const QString, std::map<QString, bool>>& document :
+       changes) {
+    KmlEditDocument* edited = kmlEditDocument(document.first);
+    if (edited == nullptr || document.second.empty()) {
+      continue;
+    }
+    const std::map<QString, bool>& visibility = document.second;
+    edited->adjust([&visibility](KmlDocument& changed) {
+      for (const std::pair<const QString, bool>& feature : visibility) {
+        KmlFeature* target = kmlFeatureAt(changed, feature.first);
+        if (target != nullptr) {
+          target->visibility = feature.second;
+        }
+      }
+    });
+  }
+}
+
 void MainWindow::syncKmlEntry(const QModelIndex& index)
 {
   // A folder (or picture or link) of a document being edited switched on
@@ -1441,13 +1465,13 @@ void MainWindow::syncKmlEntry(const QModelIndex& index)
   }
   const bool visible =
       m_layers->data(index, Qt::CheckStateRole).toInt() != Qt::Unchecked;
+  // Gathered and made once: a folder switched switches everything in it,
+  // and each change on its own would copy the whole document.
   if (feature->visibility != visible) {
-    document->adjust([&path, visible](KmlDocument& changed) {
-      KmlFeature* target = kmlFeatureAt(changed, path);
-      if (target != nullptr) {
-        target->visibility = visible;
-      }
-    });
+    m_kmlVisibility[key][path] = visible;
+    m_kmlVisibilityTimer->start();
+  } else {
+    m_kmlVisibility[key].erase(path);
   }
   // The name the entry was given for its kind isn't a new name.
   const QString name = m_layers->data(index).toString();

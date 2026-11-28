@@ -225,9 +225,9 @@ Region or a container's is inactive, and everything under it in the tree
 (a link's document included), is left out of the stack until it is
 active again. A NetworkLink with a Region is fetched the first time its
 Region becomes active (superoverlays load level by level as the view
-comes closer). A placemark listed as an entry of its own has its own
-Region checked too; one inside a Places layer (a folder of more than
-500) is not used (the layer is the unit); minAltitude places the box's
+comes closer). A placemark's own Region is checked for its entry too
+(one inside a checkHideChildren folder's Places layer is not used: the
+layer is the unit); minAltitude places the box's
 sample
 points, maxAltitude and the fade extents are not used.
 
@@ -280,9 +280,10 @@ collection in order, and each placemark a vector layer of its own where
 it is (`addKmlPlace()`: the layer's source has the placemark's path as
 its container, so its provider draws it alone), named after it or, with
 no name, its kind (`kmlEntryName()`: Placemark, Path, Polygon, Track).
-A container with more than 500 placemarks (`kmlListedPlacemarks`) has
-them in one vector layer, Places, where its first is, so the tree stays
-usable. `visibility` 0 leaves an
+Every placemark is listed, however many a container has (a file's
+entries are drawn together, below; tree nodes remember their row, so a
+folder of 100,000 entries isn't searched whenever Qt asks for one).
+`visibility` 0 leaves an
 entry switched off; in a radio folder, each placemark's entry is one of
 the choices. The document's
 own view, if any, is flown to. The entries are added with the layer
@@ -514,7 +515,7 @@ The shared style index (nested Documents, the first of an id, copies
 searched), and a provider of several parts showing what one each would.
 `tests/ui`: a
 KML opened into the layer tree (an entry per placemark, named after it
-or its kind, a folder of more than 500 as Places), 10,000 placemarks in
+or its kind, however many a folder has), 10,000 placemarks in
 400 folders opened, switched on and one switched off within budgets, the
 document kept while switched off and gone with its entry, drawn as one
 layer of a part per folder, a balloon from it, a balloon on click, Fly There, icons and

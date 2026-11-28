@@ -2613,6 +2613,70 @@ private slots:
     QVERIFY(changed > plain.width() * plain.height() / 10);
   }
 
+  void graticuleOnTerrain()
+  {
+    // On the globe with terrain the graticule is drawn on the ground (the
+    // ellipsoid isn't where the ground is): a red graticule layer over the
+    // checkerboard changes the picture, and so does the background
+    // graticule under the imagery-less globe.
+    TS_TEST_REQUIRE_GL(*m_gl);
+    m_gl->makeCurrent();
+    ts::GlobeStyle style;
+    style.graticule = false;
+    m_renderer->setStyle(style);
+    m_renderer->setImageryProvider(
+        std::make_shared<ts::CheckerboardImageryProvider>(256));
+    m_renderer->setElevationProvider(std::make_shared<SineElevation>());
+    m_renderer->setTerrain(true, 5.0);
+    const ts::Camera camera =
+        makeCamera(ts::CameraPose{20.0, 30.0, 6.0e6, 0.0, 0.0});
+    const QImage without = renderSettled(camera);
+    m_gl->makeCurrent();
+    ts::VectorLayerDraw graticule;
+    graticule.kind = ts::VectorLayerDraw::Kind::Graticule;
+    graticule.style.outline = QColor(220, 30, 30);
+    graticule.style.outlineWidthPx = 1.5;
+    m_renderer->setVectorLayers({graticule});
+    const QImage with = renderSettled(camera);
+    m_gl->makeCurrent();
+    // The background graticule, with nothing over it.
+    m_renderer->setVectorLayers({});
+    m_renderer->setImageryProvider(nullptr);
+    const QImage bare = renderSettled(camera);
+    m_gl->makeCurrent();
+    m_renderer->setStyle(ts::GlobeStyle());
+    const QImage background = renderSettled(camera);
+    m_gl->makeCurrent();
+    m_renderer->setElevationProvider(nullptr);
+    m_renderer->setTerrain(false, 1.0);
+    QCOMPARE(m_gl->device().takeErrors(), QString());
+    const QString output = qEnvironmentVariable("TS_GOLDEN_OUTPUT");
+    if (!output.isEmpty()) {
+      with.save(QDir(output).filePath(QStringLiteral("graticule-terrain.png")));
+      background.save(
+          QDir(output).filePath(QStringLiteral("graticule-terrain-base.png")));
+    }
+    int32_t red = 0;
+    int32_t lines = 0;
+    for (int32_t y = 0; y < with.height(); ++y) {
+      for (int32_t x = 0; x < with.width(); ++x) {
+        const QColor c = with.pixelColor(x, y);
+        const QColor before = without.pixelColor(x, y);
+        red +=
+            c != before && c.red() > c.green() + 60 && c.red() > c.blue() + 60
+                ? 1
+                : 0;
+        lines += background.pixel(x, y) != bare.pixel(x, y) ? 1 : 0;
+      }
+    }
+    // Lines, not the whole ground in their colour (the tiles' longitude
+    // and latitude must be there on the globe too).
+    const int32_t area = with.width() * with.height();
+    QVERIFY2(red > 500 && red < area / 4, qPrintable(QString::number(red)));
+    QVERIFY2(lines > 500 && lines < area / 4,
+             qPrintable(QString::number(lines)));
+  }
+
   void hillshadeShadesTheMap()
   {
     // On the flat map the terrain is flat and hillshaded: slopes facing
