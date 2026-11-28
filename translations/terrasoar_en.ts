@@ -5321,6 +5321,37 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         </message>
     </context>
     <context>
+        <name>ts::VectorPropertiesDialog</name>
+        <message>
+            <source>Fill Colour of %1</source>
+            <translation>Fill Colour of %1</translation>
+        </message>
+        <message>
+            <source>Line Colour of %1</source>
+            <translation>Line Colour of %1</translation>
+        </message>
+        <message>
+            <source>Properties of %1</source>
+            <translation>Properties of %1</translation>
+        </message>
+        <message>
+            <source>&amp;Fill colour:</source>
+            <translation>&amp;Fill colour:</translation>
+        </message>
+        <message>
+            <source>&amp;Line colour:</source>
+            <translation>&amp;Line colour:</translation>
+        </message>
+        <message>
+            <source>Line &amp;width:</source>
+            <translation>Line &amp;width:</translation>
+        </message>
+        <message>
+            <source> px</source>
+            <translation> px</translation>
+        </message>
+    </context>
+    <context>
         <name>ts::VesselInfoWindow</name>
         <message>
             <source>Follow</source>

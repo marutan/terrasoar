@@ -13,8 +13,9 @@ entry is either
 
 - a **layer**: a name, visibility, opacity, and a layer definition (what
   it draws, see below), or
-- a **collection**: a name, visibility, opacity, "Composite as group",
-  and any number of child entries (layers and collections, nested freely).
+- a **collection**: a name, opacity, "Composite as group", and any number
+  of child entries (layers and collections, nested freely). Its
+  visibility follows its children (below).
 
 Every entry has exactly one parent and a unique id (a UUID, kept in
 project files). **Row 0 is drawn on top**, as in the layer lists of GIS
@@ -22,7 +23,10 @@ applications: an entry covers the ones below it.
 
 | Rule | Definition |
 | --- | --- |
-| Effective visibility | An entry is drawn only if it and all its ancestors are visible. |
+| Visibility | Only layers are switched on or off themselves. A collection's check box shows its children: ticked if all are, empty if none is, a dash (`Qt::PartiallyChecked`, drawn as a dash by the dock's style whatever the platform's) for a mixture. Each collection counts its ticked and unticked children, so this is cheap in a folder of 100,000. |
+| Switching a collection | Ticking or unticking it does the same to everything below it; a dash clicked (the view sends `Checked`) turns everything on. Ticking a layer gives its collections a dash. |
+| Adding and moving | An entry added into a collection that is all off is off too (what it hid stays hidden: a NetworkLink's document loaded into it, a layer added to it). A moved entry keeps its state. A collection emptied keeps the state it had. |
+| Effective visibility | A layer is drawn when it is ticked (`EffectivelyVisibleRole`; for a collection, anything in it ticked). |
 | Effective opacity | The product of the entry's and all its ancestors' opacities (`EffectiveOpacityRole`). |
 | Collection opacity, default ("multiply") | A collection's opacity multiplies into its children. Costs nothing. |
 | "Composite as group" | The collection's layers are drawn together into an offscreen image, which is then faded as one with the collection's opacity (and its ancestors'). Layers inside see only their own and their in-group ancestors' opacities. Costs a full-screen buffer and an extra pass. Only the outermost composite group composites; groups nested inside it multiply. |
@@ -31,7 +35,8 @@ applications: an entry covers the ones below it.
 | Sharing | Entries whose sources are equal share one provider (`ts::ProviderRegistry`, keyed by the source's canonical JSON), and through it one loader, decoded-image cache and set of GPU textures. A second entry for the same source costs almost nothing. |
 | Blend modes | Alpha ("over", premultiplied) only. The compositing code keeps each layer's colour and alpha separate until the blend, so multiply or screen can be added per layer later. |
 
-The view edits the model directly: check boxes set visibility, drag and
+The view edits the model directly: check boxes set visibility (a
+collection's for everything in it), drag and
 drop moves entries (also between collections; a collection can't be
 moved into itself), double click renames, and the dock's slider and
 check box set opacity and "Composite as group". Every change emits
@@ -121,6 +126,10 @@ A project (`*.terrasoar`) is an indented JSON document:
 ```
 
 - `layers` lists entries top to bottom, like the tree.
+- A collection's `visible` is false only when everything in it is off. A
+  project written before a collection's box followed its children may
+  have a collection off with layers on inside it: they are read as off,
+  as they were drawn.
 - A WMS layer's `definition.source` is `{"kind": "wms", "url": …,
   "version": …, "layers": […], "styles": […], "format": …,
   "transparent": …, "crs": …, "tileSize": …, "maximumLevel": …,

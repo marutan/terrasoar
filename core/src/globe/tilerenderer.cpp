@@ -275,8 +275,8 @@ void main()
   return glsl;
 }
 
-// The graticule on the tiles' own geometry, for the map and the morph
-// (on the globe it is ray-cast, see GlobeRenderer).
+// The graticule on the tiles' own geometry, for the map, the morph and
+// the globe with terrain (otherwise it is ray-cast, see GlobeRenderer).
 const char* const tileGraticuleFragmentGlsl = R"(
 in vec2 vLonLatDeg;
 in float vDepthW;
@@ -1259,7 +1259,15 @@ void TileRenderer::prepare(const Camera& camera)
     mesh->lastUsedFrame = m_frame;
     m_statistics.deepestLevel = std::max(m_statistics.deepestLevel, key.level);
     if (m_morph <= 0.0) {
-      m_drawTiles.push_back(DrawTile{key, mesh, {}, {}, {}, {}, {}, {}, {}});
+      // On the globe only its longitude and latitude, for the graticule
+      // drawn on the tiles over terrain.
+      DrawTile tile{key, mesh, {}, {}, {}, {}, {}, {}, {}};
+      const GeoRect rect = key.bounds();
+      tile.tileGeo = {static_cast<float>(degToRad(rect.widthDeg())),
+                      static_cast<float>(degToRad(rect.heightDeg())),
+                      static_cast<float>(rect.centreLonDeg()),
+                      static_cast<float>(rect.centreLatDeg())};
+      m_drawTiles.push_back(tile);
       continue;
     }
     // On the map: where the tile's centre lies, once for each copy of the
@@ -1435,7 +1443,10 @@ void TileRenderer::drawLayers(LayerRange layers, bool withBase)
 
 void TileRenderer::drawPlain(const Pipeline& pipeline)
 {
-  if (m_drawTiles.empty() || m_morph <= 0.0) {
+  // The tiles are the surface on the map and in the morph, and on the
+  // globe with terrain (raised off the ellipsoid, where the ray-cast
+  // surface and graticule would be hidden under the ground).
+  if (m_drawTiles.empty() || (m_morph <= 0.0 && !terrainShown())) {
     return;
   }
   m_device.setPipeline(pipeline);

@@ -22,6 +22,12 @@ an [imagery file](#imagery-files), an
 [elevation file or web terrain](terrain.md), or a solid colour (a tint
 over what is below).
 
+To change the colours of the Graticule, Shoreline or Land, right-click it
+and choose **Properties…**: the Graticule and Shoreline have a line
+colour and width, Land a fill colour (each with its transparency).
+**Restore Defaults** puts back the built-in colours. A project keeps the
+colours you chose.
+
 ## Imagery files
 
 **Local Sources → Add Imagery File…** (or **Imagery File…** under **Add
@@ -39,8 +45,10 @@ their order in the list.
 
 ## Collections
 
-**Add Collection** makes a folder for layers. Ticking a collection shows
-or hides all of it; its opacity fades all of its layers. **Composite as
+**Add Collection** makes a folder for layers. Ticking or unticking a
+collection does the same to everything in it. When some of its layers are
+on and some off, its box shows a dash; clicking the dash turns everything
+in it on. Its opacity fades all of its layers. **Composite as
 group** draws a collection's layers together first and fades the result
 as one picture, so overlapping layers don't show through each other.
 

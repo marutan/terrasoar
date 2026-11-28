@@ -18,10 +18,12 @@
   along with this program; if not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 #include <QAbstractItemModelTester>
@@ -349,6 +351,168 @@ private slots:
     QCOMPARE(spy.count(), 1);
     model.removeNode(model.index(0, 0));
     QCOMPARE(spy.count(), 2);
+  }
+
+  void collectionTicksFollowChildren()
+  {
+    // A collection's box: ticked when everything in it is, empty when
+    // nothing is, a dash for a mixture. Ticking or unticking it does the
+    // same to everything below; a dash clicked turns it all on.
+    ts::LayerTreeModel model;
+    const QAbstractItemModelTester tester(
+        &model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+    const QModelIndex top = model.addCollection(QStringLiteral("top"));
+    const QModelIndex inner = model.addCollection(QStringLiteral("inner"), top);
+    const QModelIndex a = model.addLayer(
+        imagery(QStringLiteral("a"), QStringLiteral("#ff0000")), inner, 0);
+    const QModelIndex b = model.addLayer(
+        imagery(QStringLiteral("b"), QStringLiteral("#00ff00")), inner, 1);
+    const QModelIndex c = model.addLayer(
+        imagery(QStringLiteral("c"), QStringLiteral("#0000ff")), top, 1);
+    const std::function<int32_t(const QModelIndex&)> state =
+        [&model](const QModelIndex& index) {
+          return model.data(index, Qt::CheckStateRole).toInt();
+        };
+    QCOMPARE(state(top), static_cast<int32_t>(Qt::Checked));
+    // One layer off: a dash on each collection above it.
+    QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+    model.setData(a, Qt::Unchecked, Qt::CheckStateRole);
+    QCOMPARE(state(inner), static_cast<int32_t>(Qt::PartiallyChecked));
+    QCOMPARE(state(top), static_cast<int32_t>(Qt::PartiallyChecked));
+    const std::function<bool(const QModelIndex&)> told =
+        [&changed](const QModelIndex& index) {
+          return std::any_of(changed.begin(), changed.end(),
+                             [&index](const QList<QVariant>& call) {
+                               return call.at(0).toModelIndex() == index;
+                             });
+        };
+    QVERIFY(told(inner));
+    QVERIFY(told(top));
+    // What is ticked is drawn; the collection doesn't hide it.
+    QCOMPARE(model.layerStack().imagery.size(), std::size_t{2});
+    // The other one off too: the inner collection empty, the top a dash.
+    model.setData(b, Qt::Unchecked, Qt::CheckStateRole);
+    QCOMPARE(state(inner), static_cast<int32_t>(Qt::Unchecked));
+    QCOMPARE(state(top), static_cast<int32_t>(Qt::PartiallyChecked));
+    QVERIFY(!model.data(inner, ts::LayerTreeModel::EffectivelyVisibleRole)
+                 .toBool());
+    // The dash clicked (the view sends Checked): everything on.
+    model.setData(top, Qt::Checked, Qt::CheckStateRole);
+    for (const QModelIndex& index : {top, inner, a, b, c}) {
+      QCOMPARE(state(index), static_cast<int32_t>(Qt::Checked));
+    }
+    QCOMPARE(model.layerStack().imagery.size(), std::size_t{3});
+    // Unticked: everything below off.
+    model.setData(top, Qt::Unchecked, Qt::CheckStateRole);
+    for (const QModelIndex& index : {top, inner, a, b, c}) {
+      QCOMPARE(state(index), static_cast<int32_t>(Qt::Unchecked));
+    }
+    QVERIFY(model.layerStack().imagery.empty());
+    // A layer added into a collection that is all off is off too.
+    const QModelIndex d = model.addLayer(
+        imagery(QStringLiteral("d"), QStringLiteral("#ffffff")), inner, 2);
+    QCOMPARE(state(d), static_cast<int32_t>(Qt::Unchecked));
+    // A layer ticked on its own: the collections above get a dash.
+    model.setData(d, Qt::Checked, Qt::CheckStateRole);
+    QCOMPARE(state(inner), static_cast<int32_t>(Qt::PartiallyChecked));
+    QCOMPARE(state(top), static_cast<int32_t>(Qt::PartiallyChecked));
+    // Moving it out leaves the inner collection all off again.
+    QVERIFY(model.moveNode(d, QModelIndex(), 0));
+    QCOMPARE(state(model.index(1, 0, model.index(1, 0))),
+             static_cast<int32_t>(Qt::Unchecked));
+    QCOMPARE(state(model.index(1, 0)), static_cast<int32_t>(Qt::Unchecked));
+    QCOMPARE(state(model.index(0, 0)), static_cast<int32_t>(Qt::Checked));
+  }
+
+  void collectionTicksRemoveAndEmpty()
+  {
+    // Removing the off child of a mixture leaves all on; a collection
+    // emptied keeps the state it had, and one emptied and filled again
+    // in an all-off state (a NetworkLink refreshed) stays off.
+    ts::LayerTreeModel model;
+    const QModelIndex folder = model.addCollection(QStringLiteral("f"));
+    model.addLayer(imagery(QStringLiteral("x"), QStringLiteral("#ff0000")),
+                   folder, 0);
+    const QModelIndex y = model.addLayer(
+        imagery(QStringLiteral("y"), QStringLiteral("#00ff00")), folder, 1);
+    model.setData(y, Qt::Unchecked, Qt::CheckStateRole);
+    QVERIFY(model.removeNode(model.index(1, 0, folder)));
+    QCOMPARE(model.data(folder, Qt::CheckStateRole).toInt(),
+             static_cast<int32_t>(Qt::Checked));
+    model.setData(folder, Qt::Unchecked, Qt::CheckStateRole);
+    QVERIFY(model.removeNode(model.index(0, 0, folder)));
+    QCOMPARE(model.rowCount(folder), 0);
+    QCOMPARE(model.data(folder, Qt::CheckStateRole).toInt(),
+             static_cast<int32_t>(Qt::Unchecked));
+    model.addLayer(imagery(QStringLiteral("z"), QStringLiteral("#0000ff")),
+                   folder, 0);
+    QCOMPARE(model.data(model.index(0, 0, folder), Qt::CheckStateRole).toInt(),
+             static_cast<int32_t>(Qt::Unchecked));
+    // Ticking the empty-then-filled collection switches its layer on.
+    model.setData(folder, Qt::Checked, Qt::CheckStateRole);
+    QCOMPARE(model.layerStack().imagery.size(), std::size_t{1});
+  }
+
+  void collectionTicksInProjects()
+  {
+    // A mixture is saved and read back as it was; a project from before,
+    // with a collection off and its layers on, opens with them off (as it
+    // was drawn).
+    ts::LayerTreeModel model;
+    const QModelIndex folder = model.addCollection(QStringLiteral("f"));
+    model.addLayer(imagery(QStringLiteral("x"), QStringLiteral("#ff0000")),
+                   folder, 0);
+    const QModelIndex y = model.addLayer(
+        imagery(QStringLiteral("y"), QStringLiteral("#00ff00")), folder, 1);
+    model.setData(y, Qt::Unchecked, Qt::CheckStateRole);
+    ts::LayerTreeModel copy;
+    QString error;
+    QVERIFY2(copy.fromJson(model.toJson(), &error), qPrintable(error));
+    QCOMPARE(copy.data(copy.index(0, 0), Qt::CheckStateRole).toInt(),
+             static_cast<int32_t>(Qt::PartiallyChecked));
+    QCOMPARE(copy.layerStack().imagery.size(), std::size_t{1});
+    QJsonArray old = model.toJson();
+    QJsonObject collection = old.at(0).toObject();
+    collection.insert(QStringLiteral("visible"), false);
+    QJsonArray children =
+        collection.value(QStringLiteral("children")).toArray();
+    QJsonObject child = children.at(1).toObject();
+    child.insert(QStringLiteral("visible"), true);
+    children.replace(1, child);
+    collection.insert(QStringLiteral("children"), children);
+    old.replace(0, collection);
+    QVERIFY2(copy.fromJson(old, &error), qPrintable(error));
+    QCOMPARE(copy.data(copy.index(0, 0), Qt::CheckStateRole).toInt(),
+             static_cast<int32_t>(Qt::Unchecked));
+    QCOMPARE(copy.data(copy.index(1, 0, copy.index(0, 0)), Qt::CheckStateRole)
+                 .toInt(),
+             static_cast<int32_t>(Qt::Unchecked));
+    QVERIFY(copy.layerStack().imagery.empty());
+  }
+
+  void collectionTicksManyChildren()
+  {
+    // 100,000 layers in one collection: added, and one switched, quickly.
+    ts::LayerTreeModel model;
+    const QModelIndex folder = model.addCollection(QStringLiteral("f"));
+    QElapsedTimer timer;
+    timer.start();
+    {
+      const ts::LayerTreeModel::StackChangeBatch batch(model);
+      for (int32_t i = 0; i < 100000; ++i) {
+        model.addLayer(imagery(QString::number(i), QStringLiteral("#ff0000")),
+                       folder, i);
+      }
+    }
+    const QModelIndex last = model.index(99999, 0, folder);
+    for (int32_t i = 0; i < 1000; ++i) {
+      model.setData(last, i % 2 == 0 ? Qt::Unchecked : Qt::Checked,
+                    Qt::CheckStateRole);
+    }
+    const int64_t ms = timer.elapsed();
+    QCOMPARE(model.data(folder, Qt::CheckStateRole).toInt(),
+             static_cast<int32_t>(Qt::Checked));
+    QVERIFY2(ms < 20000, qPrintable(QString::number(ms)));
   }
 
   // --- JSON and projects

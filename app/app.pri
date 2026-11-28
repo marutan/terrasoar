@@ -49,6 +49,7 @@ HEADERS += \
     $$PWD/src/addxyzdialog.h \
     $$PWD/src/balloonwindow.h \
     $$PWD/src/clockwidget.h \
+    $$PWD/src/dashcheckstyle.h \
     $$PWD/src/elevationprofiledialog.h \
     $$PWD/src/featureinfowindow.h \
     $$PWD/src/globeview.h \
@@ -68,6 +69,7 @@ HEADERS += \
     $$PWD/src/timebar.h \
     $$PWD/src/timemodebox.h \
     $$PWD/src/userguide.h \
+    $$PWD/src/vectorpropertiesdialog.h \
     $$PWD/src/vessellayers.h \
     $$PWD/src/vesselwindows.h \
     $$PWD/src/wmscataloguefile.h
@@ -95,6 +97,7 @@ SOURCES += \
     $$PWD/src/addxyzdialog.cpp \
     $$PWD/src/balloonwindow.cpp \
     $$PWD/src/clockwidget.cpp \
+    $$PWD/src/dashcheckstyle.cpp \
     $$PWD/src/elevationprofiledialog.cpp \
     $$PWD/src/featureinfowindow.cpp \
     $$PWD/src/globeview.cpp \
@@ -120,6 +123,7 @@ SOURCES += \
     $$PWD/src/timebar.cpp \
     $$PWD/src/timemodebox.cpp \
     $$PWD/src/userguide.cpp \
+    $$PWD/src/vectorpropertiesdialog.cpp \
     $$PWD/src/vessellayers.cpp \
     $$PWD/src/vesselwindows.cpp \
     $$PWD/src/wmscataloguefile.cpp

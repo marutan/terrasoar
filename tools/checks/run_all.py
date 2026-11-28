@@ -19,7 +19,7 @@
 # along with this program; if not, see <https://www.gnu.org/licenses/>.
 
 """Runs every style check CI runs: clang-format, include order, `auto`,
-translatable strings, licence notices, pack sources, the user guide,
+Qt Test's QTRY_ macros, translatable strings, licence notices, pack sources, the user guide,
 translation file up to date, and Doxygen warnings.
 
 Usage: run_all.py [--skip-doxygen] [--skip-translations]
@@ -38,6 +38,7 @@ def main(argv):
         [sys.executable, os.path.join(HERE, "check_format.py")],
         [sys.executable, os.path.join(HERE, "check_include_order.py")],
         [sys.executable, os.path.join(HERE, "check_no_auto.py")],
+        [sys.executable, os.path.join(HERE, "check_no_qtry.py")],
         [sys.executable, os.path.join(HERE, "check_int_types.py")],
         [sys.executable, os.path.join(HERE, "check_translatable.py")],
         [sys.executable, os.path.join(HERE, "check_notices.py")],

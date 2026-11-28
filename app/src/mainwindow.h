@@ -50,6 +50,7 @@
 #include "ts/packs/packmanifest.h"
 #include "ts/providers/tileprovider.h"
 #include "ts/regions/regiongeometry.h"
+#include "ts/vector/vectorstyle.h"
 
 class QAction;
 class QActionGroup;
@@ -636,6 +637,8 @@ private:
   void openKmlProjectEntries(const QJsonArray& entries);
   QJsonArray kmlProjectLayers(const QJsonArray& entries) const;
   void syncKmlEntry(const QModelIndex& index);
+  /** Writes the visibility switched in the tree into the documents. */
+  void applyKmlVisibility();
   std::optional<KmlDocument> kmlToPaste() const;
   std::shared_ptr<const KmlDocument>
   kmlProjectDocument(const QJsonObject& entry, QString* path);
@@ -679,6 +682,13 @@ private:
                      const QString& featurePath, const QModelIndex& parent,
                      int32_t row);
   std::vector<QAction*> nodeActions(const QModelIndex& index, QObject* parent);
+  /**
+   * Returns the default style of the built-in vector layer with tree node
+   * @p nodeId (Shoreline, Land, the Graticule); none for other entries.
+   */
+  std::optional<VectorStyle> builtinVectorDefaults(const QString& nodeId) const;
+  /** Lets the user change a built-in vector layer's colours and width. */
+  void showVectorProperties(const QString& nodeId);
   bool showBalloonAt(LonLat point, double degreesPerPixel);
   std::vector<FeatureInfoLocal> localFeatureInfo(const LayerStack& stack,
                                                  LonLat point,
@@ -830,6 +840,13 @@ private:
   std::map<QString, std::shared_ptr<const KmlDocument>> m_kmlOpened;
   /** Forgets removed KML entries soon after rows go. */
   QTimer* m_kmlForgetTimer = nullptr;
+  /**
+   * Visibility of the elements of documents being edited, switched in the
+   * layer tree and not yet written: document key → element path → shown.
+   */
+  std::map<QString, std::map<QString, bool>> m_kmlVisibility;
+  /** Writes m_kmlVisibility once the switching is done. */
+  QTimer* m_kmlVisibilityTimer = nullptr;
   /** The document edited last (its key). */
   QString m_kmlActive;
   /** The selected feature: document key and path. */

@@ -304,7 +304,9 @@ graticule are normally ray-cast against the ellipsoid in one full-screen
 pass ([camera-and-precision.md](camera-and-precision.md)). The terrain is
 not on the ellipsoid, so while it is shown the tiles carry the surface
 colour themselves (the base pass, as on the map) and the graticule is
-drawn on the tiles.
+drawn on the tiles, from each tile's longitude and latitude (given on the
+globe as on the map). `tests/globe` checks that a graticule layer and the
+background graticule show as lines on the ground with terrain.
 
 **Selection.** A tile behind the ellipsoid's horizon or just outside the
 view may carry a mountain that is in view. While terrain is shown, the

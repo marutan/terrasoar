@@ -16,9 +16,9 @@ after its document. Each of its folders is a collection inside it, in the
 same order, and each place, path and area is an entry of its own, named
 as in the file (or **Placemark**, **Path** or **Polygon** if it has no
 name). Tick and untick them as any layer; things the file hides start
-unticked. A folder with more than 500 places has them all in one entry,
-**Places**, so that it stays quick to draw. If the file has its own
-view, Terra Soar flies there.
+unticked. Every place is listed, however many a folder has; a file's
+places are drawn together, so tens of thousands stay quick to draw. If
+the file has its own view, Terra Soar flies there.
 
 Large files (tens of thousands of places) take a moment to read; Terra
 Soar keeps going meanwhile.
