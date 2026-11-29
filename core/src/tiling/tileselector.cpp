@@ -512,6 +512,8 @@ struct TileSelector::View {
   double halfHeightM = 0.0;
   /** TileSelectionSettings::terrainHeightM. */
   double terrainHeightM = 0.0;
+  /** Whether a tile was split last time; null if not known. */
+  const std::function<bool(const TileKey&)>* wasRefined = nullptr;
 
   explicit View(const Camera& viewCamera, bool forceMap = false)
       : camera(&viewCamera), morph(forceMap ? 1.0 : viewCamera.morph())
@@ -551,6 +553,40 @@ struct TileSelector::View {
     return isVisible(key, samples, boundsFromSamples(key, samples));
   }
 };
+
+void TileSelectionMemory::startFrame(const Camera& camera)
+{
+  const QString projectionId = camera.mapProjection() != nullptr
+                                   ? camera.mapProjection()->id()
+                                   : QString();
+  const bool jumped = length(camera.eyeEcef() - m_eyeEcef) >
+                          0.5 * std::max(camera.pose().rangeM, 1.0) ||
+                      std::abs(camera.morph() - m_morph) > 0.2 ||
+                      projectionId != m_projectionId ||
+                      camera.viewportWidthPx() != m_widthPx ||
+                      camera.viewportHeightPx() != m_heightPx;
+  if (jumped) {
+    m_refined.clear();
+  }
+  m_eyeEcef = camera.eyeEcef();
+  m_morph = camera.morph();
+  m_projectionId = projectionId;
+  m_widthPx = camera.viewportWidthPx();
+  m_heightPx = camera.viewportHeightPx();
+}
+
+void TileSelectionMemory::remember(const std::vector<TileKey>& drawn)
+{
+  m_refined.clear();
+  for (const TileKey& key : drawn) {
+    for (TileKey up = key; up.level > 0;) {
+      up = up.parent();
+      if (!m_refined.insert(up).second) {
+        break;
+      }
+    }
+  }
+}
 
 TileBounds tileBounds(TileKey key)
 {
@@ -781,13 +817,18 @@ void TileSelector::orderFromViewCentre(const Camera& camera,
   }
 }
 
+// What can be drawn, then what was split: named apart at every caller.
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
 TileSelection TileSelector::select(
     const Camera& camera,
-    const std::function<bool(const TileKey&)>& isRenderable) const
+    const std::function<bool(const TileKey&)>& isRenderable,
+    const std::function<bool(const TileKey&)>& wasRefined) const
+// NOLINTEND(bugprone-easily-swappable-parameters)
 {
   TileSelection selection;
   View view(camera);
   view.terrainHeightM = m_settings.terrainHeightM;
+  view.wasRefined = wasRefined ? &wasRefined : nullptr;
   for (const TileKey& root : TileKey::roots()) {
     visit(view, root, isRenderable, selection);
   }
@@ -867,8 +908,15 @@ bool TileSelector::wantsRefinement(const View& view, TileKey key) const
       return true;
     }
   }
-  return key.level < m_settings.maximumLevel &&
-         screenSpaceErrorPx(view, key) > m_settings.maximumScreenSpaceErrorPx;
+  if (key.level >= m_settings.maximumLevel) {
+    return false;
+  }
+  // Split last time: stays split a little below the limit (hysteresis).
+  const double error = screenSpaceErrorPx(view, key);
+  const double limit = m_settings.maximumScreenSpaceErrorPx;
+  return error > limit || (view.wasRefined != nullptr &&
+                           error > m_settings.keepRefinedFraction * limit &&
+                           (*view.wasRefined)(key));
 }
 
 bool TileSelector::refine(

@@ -54,7 +54,7 @@ struct TileStatistics;
 /** The shape of a GlobeMarker. */
 enum class MarkerShape : std::uint8_t {
   Round,       ///< A disc.
-  Aircraft,    ///< An aircraft seen from above, nose along its heading.
+  Aircraft,    ///< An aircraft, nose along its heading (and climb).
   Ship,        ///< A ship under way: pointed, bow along its heading.
   ShipStopped, ///< A ship moored or at anchor: round.
   Diamond,     ///< A diamond (aids to navigation).
@@ -82,6 +82,13 @@ struct GlobeMarker {
    * screen.
    */
   double headingDeg = std::numeric_limits<double>::quiet_NaN();
+  /**
+   * Aircraft: how steeply it climbs (negative: descends), degrees above
+   * the horizontal. On the globe an aircraft is drawn flat in 3D, its
+   * nose along its path and its wings level, so a tilted view sees it
+   * flying along its trail.
+   */
+  double climbDeg = 0.0;
   /**
    * Ships: the hull's length and beam, metres (0: not known). When the
    * hull is longer on the screen than the marker, it is drawn instead, to

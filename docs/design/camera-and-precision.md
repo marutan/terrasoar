@@ -109,9 +109,9 @@ the map's widest), and shows the eye's height on the globe and the scale
 overlay the camera's state; the overlay repaints only what changed, so it
 costs nothing while the view is idle.
 
-**Sizes.** A control is at least 9 mm across (touch targets) and 2.1 times
-the font's height, so the controls grow with the system's font size and
-the screen's DPI.
+**Sizes.** A control is at least 6.3 mm across and 1.47 times the font's
+height, so the controls grow with the system's font size and the screen's
+DPI.
 
 **Readable on any background.** Each control sits on a dark translucent
 plate with a white edge; its symbols are light with a dark halo. The

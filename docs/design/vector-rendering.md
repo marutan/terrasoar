@@ -17,7 +17,9 @@ loadFeatures(stored key) ───────► VectorMesher::build ───�
 
 1. **Selection.** Each feature source has its own `TileSelector`, the same
    frustum, horizon and screen-space-error selection as imagery
-   ([tiling.md](tiling.md)), with tiles counted as **1024 pixels** wide.
+   ([tiling.md](tiling.md)), with tiles counted as **1024 pixels** wide,
+   and its own `TileSelectionMemory`, so turning the view keeps detail as
+   it does for imagery.
    That is two levels coarser than imagery, and it matches the base pack's
    shoreline: each GSHHG resolution is simplified to about one pixel of a
    tile shown 1024 pixels wide (25, 5, 1 and 0.2 km at storage levels 0,

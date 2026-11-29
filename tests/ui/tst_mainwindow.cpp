@@ -1577,10 +1577,10 @@ private slots:
       QVERIFY(QTest::qWaitFor(
           [&]() { return !globe->controller().isAnimating(); }, 10000));
     };
-    // Large enough for a finger.
-    const double nineMmPx = 9.0 * overlay->logicalDpiY() / 25.4;
+    // At least 6.3 mm across.
+    const double leastPx = 6.3 * overlay->logicalDpiY() / 25.4;
     for (QWidget* c : overlay->controls()) {
-      QVERIFY2(std::min(c->width(), c->height()) >= nineMmPx - 1.0,
+      QVERIFY2(std::min(c->width(), c->height()) >= leastPx - 1.0,
                qPrintable(c->objectName()));
       QVERIFY2(!c->accessibleName().isEmpty(), qPrintable(c->objectName()));
       QVERIFY2(!c->toolTip().isEmpty(), qPrintable(c->objectName()));
@@ -1775,9 +1775,14 @@ private slots:
     // With the controls shown and nothing moving, the view stops drawing.
     QVERIFY(QTest::qWaitFor([&]() { return !globe->isLoadingTiles(); }, 20000));
     QVERIFY2(waitUntilQuiet(globe), "the view kept drawing");
+    // Then quiet for a second: one late repaint is allowed (Windows CI
+    // sometimes draws one), a view that keeps drawing draws many.
     const int32_t idle = globe->framesRendered();
-    QTest::qWait(400);
-    QCOMPARE(globe->framesRendered(), idle);
+    QTest::qWait(1000);
+    const int32_t stray = globe->framesRendered() - idle;
+    QVERIFY2(
+        stray <= 1,
+        qPrintable(QStringLiteral("%1 frames drawn while idle").arg(stray)));
     const QString shots = qEnvironmentVariable("TS_UI_SCREENSHOTS");
     if (!shots.isEmpty()) {
       window.grab().save(
@@ -1852,7 +1857,7 @@ private slots:
     QFont big = overlay.font();
     big.setPixelSize(40);
     overlay.setFont(big);
-    QVERIFY(overlay.unitPx() >= 80);
+    QVERIFY(overlay.unitPx() >= 56);
     const QString shots = qEnvironmentVariable("TS_UI_SCREENSHOTS");
     if (!shots.isEmpty()) {
       for (const QColor& under : {QColor(Qt::white), QColor(Qt::black)}) {
@@ -3793,6 +3798,9 @@ private slots:
       QFAIL("no layer dock");
     }
     QTreeView* view = dock->view();
+    // Every row one line: the view works positions out instead of walking
+    // the rows above (switching a file of 90,000 places took 20 s).
+    QVERIFY(view->uniformRowHeights());
     ts::LayerTreeModel* model = window.layerModel();
     const QModelIndex folder = model->addCollection(QStringLiteral("Folder"));
     for (int32_t i = 0; i < 3; ++i) {

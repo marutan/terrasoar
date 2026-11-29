@@ -321,6 +321,8 @@ struct VectorRenderer::Source {
   std::shared_ptr<FeatureProvider> provider;
   std::unique_ptr<VectorTileLoader> loader;
   TileSelector selector;
+  /** What its last selection split, so turning keeps its detail. */
+  TileSelectionMemory refined;
   std::unordered_map<TileKey, std::unique_ptr<GpuMesh>, TileKeyHash> meshes;
   std::size_t bytes = 0;
   std::vector<DrawItem> items;
@@ -618,10 +620,16 @@ void VectorRenderer::select(Source& source, const Camera& camera) const
 {
   source.items.clear();
   const FeatureProvider& provider = *source.provider;
-  const TileSelection selection =
-      source.selector.select(camera, [&](TileKey key) {
+  // As for imagery: what was split last frame stays split a little below
+  // the limit, so turning the view doesn't flick detail off and on.
+  source.refined.startFrame(camera);
+  const TileSelection selection = source.selector.select(
+      camera,
+      [&](TileKey key) {
         return source.meshes.count(provider.storedKey(key)) != 0;
-      });
+      },
+      source.refined.callback());
+  source.refined.remember(selection.render);
 
   // Drawn tiles grouped by the stored tile that serves them.
   std::vector<TileKey> stored;

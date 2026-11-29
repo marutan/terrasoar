@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstddef>
 
+#include "ts/maths/angles.h"
 #include "ts/tracks/trackdraws.h"
 
 namespace ts
@@ -112,6 +113,13 @@ GlobeMarker aircraftMarker(const TrackSample& at, double groundM,
   marker.radiusPx = radiusPx;
   marker.shape = MarkerShape::Aircraft;
   marker.headingDeg = static_cast<double>(at.trackDeg);
+  // The path's slope, from the vertical rate over the ground speed.
+  const double speed = static_cast<double>(at.speedMS);
+  const double rate = static_cast<double>(at.verticalRateMS);
+  if (std::isfinite(speed) && std::isfinite(rate) && speed > 1.0) {
+    marker.climbDeg =
+        std::clamp(radToDeg(std::atan2(rate, speed)), -60.0, 60.0);
+  }
   return marker;
 }
 

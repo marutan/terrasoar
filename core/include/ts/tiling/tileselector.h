@@ -27,7 +27,10 @@
 
 #include <cstdint>
 #include <functional>
+#include <unordered_set>
 #include <vector>
+
+#include <QString>
 
 #include "ts/tiling/tilekey.h"
 
@@ -73,6 +76,14 @@ struct TileSelectionSettings {
   double terrainHeightM = 0.0;
   /** Grid segments per side of the tile meshes (TileMesh::segments). */
   int32_t meshSegments = 16;
+  /**
+   * A tile split in the last selection (TileSelector::select()'s
+   * wasRefined) stays split until its screen-space error falls below this
+   * fraction of maximumScreenSpaceErrorPx: as the camera turns, a tile at
+   * the limit would otherwise go back and forth between its children's
+   * detail and its own, coarser image, frame by frame.
+   */
+  double keepRefinedFraction = 0.75;
 };
 
 /** A tile that should be loaded, with what makes it urgent. */
@@ -145,11 +156,14 @@ public:
 
   /**
    * Selects the tiles for @p camera. @p isRenderable tells whether a tile
-   * can be drawn now (its data is on the GPU).
+   * can be drawn now (its data is on the GPU). @p wasRefined, if given,
+   * tells whether a tile was split last time: it then stays split down to
+   * TileSelectionSettings::keepRefinedFraction of the error limit.
    */
   TileSelection
   select(const Camera& camera,
-         const std::function<bool(const TileKey&)>& isRenderable) const;
+         const std::function<bool(const TileKey&)>& isRenderable,
+         const std::function<bool(const TileKey&)>& wasRefined = nullptr) const;
 
   /** Returns true if any part of @p key may be seen from @p camera. */
   static bool isVisible(const Camera& camera, TileKey key);
@@ -229,6 +243,46 @@ struct TileBounds {
  * @threadsafe
  */
 TileBounds tileBounds(TileKey key);
+
+/**
+ * What a renderer's selection split last frame, for TileSelector::select()'s
+ * wasRefined, so detail on the screen stays as the camera turns (see
+ * TileSelectionSettings::keepRefinedFraction). Forgotten after a jump:
+ * the eye moving more than half the range in a frame, or the projection,
+ * morph or viewport changing, so a view looks the same however it was
+ * reached.
+ *
+ * @reentrant
+ */
+class TileSelectionMemory
+{
+public:
+  /** Starts a frame for @p camera: forgets everything after a jump. */
+  void startFrame(const Camera& camera);
+
+  /** Returns true if @p key was split in the last selection remembered. */
+  bool wasRefined(TileKey key) const { return m_refined.count(key) != 0; }
+
+  /** Returns wasRefined() as a function for TileSelector::select(). */
+  std::function<bool(const TileKey&)> callback() const
+  {
+    return [this](TileKey key) { return wasRefined(key); };
+  }
+
+  /** Remembers @p drawn's ancestors as split. */
+  void remember(const std::vector<TileKey>& drawn);
+
+  /** Forgets everything. */
+  void clear() { m_refined.clear(); }
+
+private:
+  std::unordered_set<TileKey, TileKeyHash> m_refined;
+  Vec3 m_eyeEcef{};
+  double m_morph = 0.0;
+  QString m_projectionId;
+  double m_widthPx = 0.0;
+  double m_heightPx = 0.0;
+};
 
 } // namespace ts
 

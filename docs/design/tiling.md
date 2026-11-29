@@ -89,6 +89,23 @@ distance: a parent's error is twice its children's, so coarse tiles still
 come first, and in a tilted view the near tiles of a level come before
 the far ones.
 
+**Keeping detail while turning.** As the camera turns or orbits, a tile
+whose error sits at the limit crosses it back and forth. Each time it
+went from its children's detail back to its own coarser image for a
+frame, and with the GPU budget tight (tilted towards the horizon) the
+detailed images, not drawn, were evicted and fetched again. So the
+selector is told which tiles it split last frame (`select()`'s
+`wasRefined`, kept by a `TileSelectionMemory`): those stay split until
+their error falls below `TileSelectionSettings::keepRefinedFraction`
+(0.75) of the limit, and the imagery renderer builds the meshes their
+children need whatever the per-frame budget. After a jump (the eye moves
+more than half the range in a frame, or the projection, morph or window
+size changes) the memory is forgotten, so a view looks the same however
+it was reached. The vector renderer keeps one memory per source in the
+same way. Turning a degree a frame
+at 80° tilt, 91 tiles dropped detail near the limit before, none after
+(`tests/tiling`).
+
 `tests/tiling` checks, for cameras from a whole-globe view to a tilted
 view of a city: every pixel showing the globe is covered by a selected
 tile, no selected tile contains another, every drawn tile's error is

@@ -3414,6 +3414,121 @@ private slots:
     }
   }
 
+  void aircraftMarkersFlyIn3D()
+  {
+    // On the globe an aircraft is drawn flat in 3D, wings level, nose
+    // along its path: seen from behind and tilted it is foreshortened
+    // (shorter than from above, for its width), and seen from the side
+    // its long axis rises with its climb and falls with its descent.
+    TS_TEST_REQUIRE_GL(*m_gl);
+    const QColor magenta(255, 0, 255);
+    // The magenta pixels' extent (width, height) and long axis (degrees,
+    // up the screen positive, from the second moments).
+    struct Shape {
+      int32_t pixels = 0;
+      double width = 0.0;
+      double height = 0.0;
+      double axisDeg = 0.0;
+    };
+    const std::function<Shape(const QImage&)> measure =
+        [&magenta](const QImage& image) {
+          const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888);
+          Shape shape;
+          double sx = 0.0;
+          double sy = 0.0;
+          int32_t left = rgba.width();
+          int32_t right = -1;
+          int32_t top = rgba.height();
+          int32_t bottom = -1;
+          std::vector<std::pair<int32_t, int32_t>> points;
+          for (int32_t y = 0; y < rgba.height(); ++y) {
+            for (int32_t x = 0; x < rgba.width(); ++x) {
+              const QColor p = rgba.pixelColor(x, y);
+              if (std::abs(p.red() - magenta.red()) < 40 && p.green() < 60 &&
+                  std::abs(p.blue() - magenta.blue()) < 40) {
+                points.emplace_back(x, y);
+                sx += x;
+                sy += y;
+                left = std::min(left, x);
+                right = std::max(right, x);
+                top = std::min(top, y);
+                bottom = std::max(bottom, y);
+              }
+            }
+          }
+          shape.pixels = static_cast<int32_t>(points.size());
+          if (points.empty()) {
+            return shape;
+          }
+          const double n = static_cast<double>(points.size());
+          const double mx = sx / n;
+          const double my = sy / n;
+          double xx = 0.0;
+          double yy = 0.0;
+          double xy = 0.0;
+          for (const std::pair<int32_t, int32_t>& point : points) {
+            const double dx = point.first - mx;
+            const double dy = my - point.second; // up the screen
+            xx += dx * dx;
+            yy += dy * dy;
+            xy += dx * dy;
+          }
+          shape.width = right - left + 1;
+          shape.height = bottom - top + 1;
+          shape.axisDeg = 0.5 * std::atan2(2.0 * xy, xx - yy) * 180.0 / M_PI;
+          return shape;
+        };
+    // Heading then climb, named at every call.
+    const std::function<QImage(const ts::CameraPose&, double, double)> draw =
+        // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+        [&](const ts::CameraPose& pose, double headingDeg, double climbDeg) {
+          ts::TrackSample at;
+          at.latDeg = pose.targetLatDeg;
+          at.lonDeg = pose.targetLonDeg;
+          at.heightM = 0.0;
+          at.trackDeg = static_cast<float>(headingDeg);
+          at.speedMS = 100.0F;
+          at.verticalRateMS =
+              static_cast<float>(100.0 * std::tan(climbDeg * M_PI / 180.0));
+          const ts::GlobeMarker marker =
+              ts::aircraftMarker(at, 0.0, {255, 0, 255, 255}, 40.0);
+          return render(makeCamera(pose), {marker});
+        };
+    // From behind, heading north: tilted, it is short for its width.
+    const Shape above =
+        measure(draw(ts::CameraPose{45.0, 10.0, 2.0e5, 0.0, 0.0}, 0.0, 0.0));
+    const QImage behindImage =
+        draw(ts::CameraPose{45.0, 10.0, 2.0e5, 0.0, 70.0}, 0.0, 0.0);
+    const Shape behind = measure(behindImage);
+    // From the side (looking west, so north is to the right): level,
+    // climbing and descending.
+    const ts::CameraPose side{45.0, 10.0, 2.0e5, 270.0, 50.0};
+    const QImage climbingImage = draw(side, 0.0, 30.0);
+    const Shape level = measure(draw(side, 0.0, 0.0));
+    const Shape climbing = measure(climbingImage);
+    const Shape descending = measure(draw(side, 0.0, -30.0));
+    QCOMPARE(m_gl->device().takeErrors(), QString());
+    const QString output = qEnvironmentVariable("TS_GOLDEN_OUTPUT");
+    if (!output.isEmpty()) {
+      behindImage.save(
+          QDir(output).filePath(QStringLiteral("aircraft-behind.png")));
+      climbingImage.save(
+          QDir(output).filePath(QStringLiteral("aircraft-climbing.png")));
+    }
+    qInfo("above %gx%g, behind %gx%g; axis level %.1f climbing %.1f "
+          "descending %.1f",
+          above.width, above.height, behind.width, behind.height, level.axisDeg,
+          climbing.axisDeg, descending.axisDeg);
+    QVERIFY(above.pixels > 400 && behind.pixels > 100);
+    QVERIFY(behind.height / behind.width < 0.6 * above.height / above.width);
+    QVERIFY(level.pixels > 200 && climbing.pixels > 200 &&
+            descending.pixels > 200);
+    QVERIFY2(std::abs(level.axisDeg) < 8.0,
+             qPrintable(QString::number(level.axisDeg)));
+    QVERIFY(climbing.axisDeg > level.axisDeg + 12.0);
+    QVERIFY(descending.axisDeg < level.axisDeg - 12.0);
+  }
+
   void trailsCutByTime()
   {
     // A timed line along the equator from 20° W to 20° E, its points' times

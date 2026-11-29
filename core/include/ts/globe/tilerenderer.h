@@ -334,6 +334,11 @@ public:
   int32_t sourceCount() const { return static_cast<int32_t>(m_sources.size()); }
 
 private:
+  /**
+   * Returns true if @p key's mesh is there, building it if @p builds
+   * allows (or its parent was split last frame); counts @p builds down.
+   */
+  bool meshReady(TileKey key, int32_t& builds);
   struct GpuMesh;
   struct GpuImage;
   struct Source;
@@ -404,6 +409,8 @@ private:
   std::unique_ptr<RenderTarget> m_groupTarget;
 
   std::unordered_map<TileKey, std::unique_ptr<GpuMesh>, TileKeyHash> m_meshes;
+  /** What the last selection split (see TileSelectionMemory). */
+  TileSelectionMemory m_refined;
   std::shared_ptr<ElevationProvider> m_elevation;
   std::unique_ptr<HeightTileLoader> m_heightLoader;
   LruCache<TileKey, std::shared_ptr<const HeightTile>, TileKeyHash> m_heights;
