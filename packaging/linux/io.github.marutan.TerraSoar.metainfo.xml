@@ -79,6 +79,17 @@
     <category>Geography</category>
   </categories>
   <releases>
+    <release version="0.0.6" date="2026-11-29">
+      <description>
+        <p>Very large KML and KMZ files open in seconds and draw smoothly,
+        with every place listed; a collection's tick box switches all of
+        it and shows a dash for a mixture; colours of the Graticule,
+        Shoreline and Land can be changed; aircraft fly along their trails
+        in the 3D view; and the navigation controls are smaller. Fixed:
+        detailed imagery going blurry while turning a tilted view, and the
+        graticule missing over terrain.</p>
+      </description>
+    </release>
     <release version="0.0.5" date="2026-11-28">
       <description>
         <p>New data packs from Natural Earth, Black Marble, WDBII and
