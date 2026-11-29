@@ -193,6 +193,14 @@ WmsImageryProvider::loadTileImage(TileKey key,
           loadFromBlock(key, cancelled)) {
     return std::move(*fromBlock);
   }
+  // Another CRS's image: reprojected into the tile once it has come.
+  std::optional<WmsProjectedRequest> projected;
+  if (isReprojectedWmsCrs(m_source.crs)) {
+    projected = wmsProjectedRequest(m_source, key);
+    if (!projected) {
+      return outcome(ImageLoadResult::Outcome::NoData);
+    }
+  }
   QImage image;
   const FetchOutcome fetched = m_fetcher->fetch(
       key, url,
@@ -203,6 +211,9 @@ WmsImageryProvider::loadTileImage(TileKey key,
       cancelled);
   switch (fetched) {
   case FetchOutcome::Data:
+    if (projected) {
+      return imageResult(reproject(image, key, *projected));
+    }
     return imageResult(std::move(image));
   case FetchOutcome::NoData:
     return outcome(ImageLoadResult::Outcome::NoData);
@@ -216,10 +227,27 @@ WmsImageryProvider::loadTileImage(TileKey key,
 
 bool WmsImageryProvider::usesBlocks(TileKey key) const
 {
+  // Geographic WGS 84 only: another CRS's block isn't its tiles side by
+  // side.
   return m_fetcher->settings().blocks && !m_blocksRefused.load() &&
-         key.level >= 1 &&
-         m_source.imageProjection() == TileImageProjection::Geographic &&
+         key.level >= 1 && isGeographicCrs(m_source.crs) &&
          2 * m_source.tileSizePx <= 4096;
+}
+
+QImage WmsImageryProvider::reproject(const QImage& image, TileKey key,
+                                     const WmsProjectedRequest& request) const
+{
+  // The image as the server drew it: its size, if not the one asked for,
+  // stretched over the same BBOX.
+  ProjectedImagePlacement placement = request.placement;
+  placement.unitsPerPixelX = (request.extent.eastDeg - request.extent.westDeg) /
+                             std::max(image.width(), 1);
+  placement.unitsPerPixelY =
+      (request.extent.northDeg - request.extent.southDeg) /
+      std::max(image.height(), 1);
+  return resampleProjectedTile(
+      image.convertToFormat(QImage::Format_ARGB32_Premultiplied), placement,
+      key.bounds(), request.grid, m_source.tileSizePx);
 }
 
 WmsImageryProvider::BlockWait WmsImageryProvider::waitForBlock(

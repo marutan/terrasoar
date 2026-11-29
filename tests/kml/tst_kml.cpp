@@ -1055,6 +1055,42 @@ private slots:
     QCOMPARE(ts::kmlOverlayBounds(quad).westDeg, -0.5);
   }
 
+  void overlayGroundPoints()
+  {
+    // The picture's points back on the ground: kmlOverlayImagePoint()
+    // undone, for a box turned or not, across the antimeridian, a quad.
+    ts::KmlLatLonBox box;
+    box.north = 10.0;
+    box.south = 0.0;
+    box.east = 20.0;
+    box.west = 0.0;
+    QCOMPARE(ts::kmlOverlayGroundPoint(box, 0.0, 0.0), QPointF(0.0, 10.0));
+    QCOMPARE(ts::kmlOverlayGroundPoint(box, 1.0, 1.0), QPointF(20.0, 0.0));
+    ts::KmlLatLonBox across = box;
+    across.west = 170.0;
+    across.east = -170.0;
+    QCOMPARE(ts::kmlOverlayGroundPoint(across, 0.75, 0.5), QPointF(185.0, 5.0));
+    ts::KmlLatLonBox turned = box;
+    turned.rotationDeg = 30.0;
+    ts::KmlLatLonBox quad;
+    quad.quad = {
+        ts::KmlCoordinate{0.0, 40.0, 0.0}, ts::KmlCoordinate{2.0, 40.0, 0.0},
+        ts::KmlCoordinate{2.5, 42.0, 0.0}, ts::KmlCoordinate{-0.5, 42.0, 0.0}};
+    QCOMPARE(ts::kmlOverlayGroundPoint(quad, 0.0, 1.0), QPointF(0.0, 40.0));
+    QCOMPARE(ts::kmlOverlayGroundPoint(quad, 1.0, 0.0), QPointF(2.5, 42.0));
+    for (const ts::KmlLatLonBox& placed : {box, across, turned, quad}) {
+      for (const QPointF& uv : {QPointF(0.3, 0.6), QPointF(0.9, 0.1)}) {
+        const QPointF ground =
+            ts::kmlOverlayGroundPoint(placed, uv.x(), uv.y());
+        const QPointF back =
+            ts::kmlOverlayImagePoint(placed, ground.x(), ground.y())
+                .value_or(QPointF(-1, -1));
+        QVERIFY(std::abs(back.x() - uv.x()) < 1e-9);
+        QVERIFY(std::abs(back.y() - uv.y()) < 1e-9);
+      }
+    }
+  }
+
   void groundOverlays()
   {
     // A picture warped into tiles, the right way up, tinted.
@@ -1978,11 +2014,36 @@ private slots:
     box.east = 20.0;
     box.west = 0.0;
     overlay.latLonBox = box;
-    QCOMPARE(ts::kmlHandles(overlay).size(), std::size_t{4});
+    // Four corners and the centre.
+    const std::vector<ts::KmlHandle> overlayHandles = ts::kmlHandles(overlay);
+    QCOMPARE(overlayHandles.size(), std::size_t{5});
+    QVERIFY(overlayHandles.at(4).centre && !overlayHandles.at(0).centre);
+    QCOMPARE(overlayHandles.at(4).lonDeg, 10.0);
+    QCOMPARE(overlayHandles.at(4).latDeg, 5.0);
     QVERIFY(ts::kmlMoveVertex(overlay, 0, 2, 25.0, 12.0));
     QCOMPARE(overlay.latLonBox->east, 25.0);
     QCOMPARE(overlay.latLonBox->north, 12.0);
     QCOMPARE(overlay.latLonBox->west, 0.0);
+    // Its centre moves it whole, its size kept: 25 × 12 about (12.5, 6).
+    QVERIFY(ts::kmlMoveVertex(overlay, 0, 4, 14.5, 3.0));
+    QCOMPARE(overlay.latLonBox->west, 2.0);
+    QCOMPARE(overlay.latLonBox->east, 27.0);
+    QCOMPARE(overlay.latLonBox->south, -3.0);
+    QCOMPARE(overlay.latLonBox->north, 9.0);
+    QVERIFY(!ts::kmlMoveVertex(overlay, 0, 5, 0.0, 0.0));
+    // A quad the same way, across 180° the shorter way round.
+    ts::KmlFeature quad;
+    quad.kind = ts::KmlFeature::Kind::GroundOverlay;
+    ts::KmlLatLonBox corners;
+    corners.quad = {ts::KmlCoordinate{178.0, 0.0, 0.0},
+                    ts::KmlCoordinate{-178.0, 0.0, 0.0},
+                    ts::KmlCoordinate{-178.0, 2.0, 0.0},
+                    ts::KmlCoordinate{178.0, 2.0, 0.0}};
+    quad.latLonBox = corners;
+    QCOMPARE(ts::kmlHandles(quad).at(4).lonDeg, 180.0);
+    QVERIFY(ts::kmlMoveVertex(quad, 0, 4, -179.0, 1.0));
+    QCOMPARE(quad.latLonBox->quad.front().lonDeg, 179.0);
+    QCOMPARE(quad.latLonBox->quad.front().latDeg, 0.0);
   }
 
   void editUndo()

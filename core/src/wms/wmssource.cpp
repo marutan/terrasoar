@@ -34,6 +34,8 @@
 #include "ts/maths/angles.h"
 #include "ts/projection/cylindricalprojection.h"
 #include "ts/wms/wmscapabilities.h"
+#include "ts/wmts/projectedtile.h"
+#include "ts/wmts/wmtscrs.h"
 
 namespace ts
 {
@@ -123,6 +125,7 @@ QString WmsSource::id() const
 
 TileImageProjection WmsSource::imageProjection() const
 {
+  // Another CRS is reprojected into geographic tiles as they are loaded.
   return isWebMercatorCrs(crs) ? TileImageProjection::WebMercator
                                : TileImageProjection::Geographic;
 }
@@ -201,7 +204,8 @@ std::optional<WmsSource> WmsSource::fromJson(const QJsonObject& json,
   source.transparent = json.value(QStringLiteral("transparent"))
                            .toBool(isTransparentFormat(source.format));
   source.crs = json.value(QStringLiteral("crs")).toString(source.crs);
-  if (!isGeographicCrs(source.crs) && !isWebMercatorCrs(source.crs)) {
+  if (!isGeographicCrs(source.crs) && !isWebMercatorCrs(source.crs) &&
+      !isReprojectedWmsCrs(source.crs)) {
     return fail(errorString,
                 QCoreApplication::translate(
                     "ts::WmsSource",
@@ -261,6 +265,13 @@ bool isWebMercatorCrs(const QString& crs)
          sameCode(crs, "EPSG:102113");
 }
 
+bool isReprojectedWmsCrs(const QString& crs)
+{
+  return !isGeographicCrs(crs) && !isWebMercatorCrs(crs) &&
+         crs.startsWith(QLatin1String("EPSG:"), Qt::CaseInsensitive) &&
+         wmtsCrsInfo(crs.toUpper()).has_value();
+}
+
 QString chooseCrs(const QStringList& offered, const QString& version)
 {
   std::vector<const char*> preference;
@@ -278,6 +289,12 @@ QString chooseCrs(const QStringList& offered, const QString& version)
       if (sameCode(code, wanted)) {
         return QString::fromLatin1(wanted); // in its usual spelling
       }
+    }
+  }
+  // Else one PROJ knows (British National Grid, …), reprojected.
+  for (const QString& code : offered) {
+    if (isReprojectedWmsCrs(code.trimmed())) {
+      return code.trimmed().toUpper();
     }
   }
   return QString();
@@ -348,6 +365,79 @@ QString bboxParameter(const QString& version, const QString& crs,
          shortest(rect.eastDeg) + comma + shortest(rect.northDeg);
 }
 
+namespace
+{
+
+// The version, then the CRS, as the request names them.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+QString projectedBboxParameter(const QString& version, const QString& crs,
+                               const GeoRect& extent)
+{
+  // In 1.3.0 the CRS's own axis order (northing first for some); in 1.1.1
+  // always easting first.
+  const std::optional<WmtsCrsInfo> info = wmtsCrsInfo(crs.toUpper());
+  if (!info) {
+    return QString();
+  }
+  const QString comma = QStringLiteral(",");
+  if (isVersion13(version) && info->northingFirst) {
+    return shortest(extent.southDeg) + comma + shortest(extent.westDeg) +
+           comma + shortest(extent.northDeg) + comma + shortest(extent.eastDeg);
+  }
+  return shortest(extent.westDeg) + comma + shortest(extent.southDeg) + comma +
+         shortest(extent.eastDeg) + comma + shortest(extent.northDeg);
+}
+
+} // namespace
+
+std::optional<WmsProjectedRequest> wmsProjectedRequest(const WmsSource& source,
+                                                       TileKey key)
+{
+  if (!isReprojectedWmsCrs(source.crs)) {
+    return std::nullopt;
+  }
+  const QString code = source.crs.toUpper();
+  const WmtsCrsTransform& transform = threadCrsTransform(code);
+  if (!transform.isValid()) {
+    return std::nullopt;
+  }
+  std::optional<ProjectedTileGrid> grid =
+      projectedTileGrid(key.bounds(), source.bounds, transform);
+  if (!grid) {
+    return std::nullopt;
+  }
+  // Square pixels, the longer side the tile's size, with a margin so the
+  // tile's edge pixels have neighbours to blend with.
+  constexpr int32_t marginPx = 2;
+  const double extentW = grid->extent.eastDeg - grid->extent.westDeg;
+  const double extentH = grid->extent.northDeg - grid->extent.southDeg;
+  const int32_t inner = std::max(source.tileSizePx - 2 * marginPx, 8);
+  const double unitsPerPixel = std::max(extentW, extentH) / inner;
+  if (!(unitsPerPixel > 0.0)) {
+    return std::nullopt;
+  }
+  WmsProjectedRequest request;
+  request.widthPx =
+      std::clamp(static_cast<int32_t>(std::ceil(extentW / unitsPerPixel)), 1,
+                 inner) +
+      2 * marginPx;
+  request.heightPx =
+      std::clamp(static_cast<int32_t>(std::ceil(extentH / unitsPerPixel)), 1,
+                 inner) +
+      2 * marginPx;
+  request.placement.left = grid->extent.westDeg - marginPx * unitsPerPixel;
+  request.placement.top = grid->extent.northDeg + marginPx * unitsPerPixel;
+  request.placement.unitsPerPixelX = unitsPerPixel;
+  request.placement.unitsPerPixelY = unitsPerPixel;
+  request.extent =
+      GeoRect{request.placement.left,
+              request.placement.top - request.heightPx * unitsPerPixel,
+              request.placement.left + request.widthPx * unitsPerPixel,
+              request.placement.top};
+  request.grid = std::move(*grid);
+  return request;
+}
+
 QUrl getMapUrl(const WmsSource& source, TileKey key)
 {
   const GeoRect rect = key.bounds();
@@ -357,12 +447,25 @@ QUrl getMapUrl(const WmsSource& source, TileKey key)
                         rect.southDeg >= source.bounds->northDeg)) {
     return QUrl();
   }
-  const QString bbox = bboxParameter(source.version, source.crs, rect);
+  QString bbox;
+  QString width = QString::number(source.tileSizePx);
+  QString height = width;
+  if (isReprojectedWmsCrs(source.crs)) {
+    const std::optional<WmsProjectedRequest> request =
+        wmsProjectedRequest(source, key);
+    if (request) {
+      bbox =
+          projectedBboxParameter(source.version, source.crs, request->extent);
+      width = QString::number(request->widthPx);
+      height = QString::number(request->heightPx);
+    }
+  } else {
+    bbox = bboxParameter(source.version, source.crs, rect);
+  }
   if (bbox.isEmpty()) {
     return QUrl();
   }
   QUrlQuery query = foreignItems(source.url);
-  const QString size = QString::number(source.tileSizePx);
   query.addQueryItem(QStringLiteral("SERVICE"), QStringLiteral("WMS"));
   query.addQueryItem(QStringLiteral("VERSION"), source.version);
   query.addQueryItem(QStringLiteral("REQUEST"), QStringLiteral("GetMap"));
@@ -374,8 +477,8 @@ QUrl getMapUrl(const WmsSource& source, TileKey key)
                                                  : QStringLiteral("SRS"),
                      source.crs);
   query.addQueryItem(QStringLiteral("BBOX"), bbox);
-  query.addQueryItem(QStringLiteral("WIDTH"), size);
-  query.addQueryItem(QStringLiteral("HEIGHT"), size);
+  query.addQueryItem(QStringLiteral("WIDTH"), width);
+  query.addQueryItem(QStringLiteral("HEIGHT"), height);
   query.addQueryItem(QStringLiteral("FORMAT"), source.format);
   query.addQueryItem(QStringLiteral("TRANSPARENT"),
                      source.transparent ? QStringLiteral("TRUE")
@@ -450,11 +553,26 @@ QUrl getFeatureInfoUrl(const WmsSource& source, TileKey key, double lonDeg,
   }
   // The point's pixel in the GetMap image: rows even in latitude, or in
   // northing for Web Mercator (the image's bounds are the tile's clipped
-  // to its limit).
+  // to its limit), or the point in another CRS's image.
   const double size = static_cast<double>(source.tileSizePx);
   double column = (lonDeg - rect.westDeg) / rect.widthDeg() * size;
   double row = 0.0;
-  if (isWebMercatorCrs(source.crs)) {
+  int32_t lastColumn = source.tileSizePx - 1;
+  int32_t lastRow = lastColumn;
+  if (isReprojectedWmsCrs(source.crs)) {
+    const std::optional<WmsProjectedRequest> request =
+        wmsProjectedRequest(source, key);
+    std::vector<std::pair<double, double>> point{{lonDeg, latDeg}};
+    threadCrsTransform(source.crs.toUpper()).forward(point);
+    if (!request || std::isnan(point.front().first)) {
+      return QUrl();
+    }
+    const ProjectedImagePlacement& placement = request->placement;
+    column = (point.front().first - placement.left) / placement.unitsPerPixelX;
+    row = (placement.top - point.front().second) / placement.unitsPerPixelY;
+    lastColumn = request->widthPx - 1;
+    lastRow = request->heightPx - 1;
+  } else if (isWebMercatorCrs(source.crs)) {
     const std::optional<GeoRect> covered = webMercatorCoverage(rect);
     if (!covered || latDeg > covered->northDeg || latDeg < covered->southDeg) {
       return QUrl();
@@ -465,10 +583,10 @@ QUrl getFeatureInfoUrl(const WmsSource& source, TileKey key, double lonDeg,
   } else {
     row = (rect.northDeg - latDeg) / rect.heightDeg() * size;
   }
-  const int32_t last = source.tileSizePx - 1;
   const int32_t i =
-      std::clamp(static_cast<int32_t>(std::floor(column)), 0, last);
-  const int32_t j = std::clamp(static_cast<int32_t>(std::floor(row)), 0, last);
+      std::clamp(static_cast<int32_t>(std::floor(column)), 0, lastColumn);
+  const int32_t j =
+      std::clamp(static_cast<int32_t>(std::floor(row)), 0, lastRow);
   QUrlQuery query(map);
   query.removeQueryItem(QStringLiteral("REQUEST"));
   query.removeQueryItem(QStringLiteral("TRANSPARENT"));
@@ -568,6 +686,27 @@ std::optional<GeoRect> unitedBounds(const std::optional<GeoRect>& a,
       std::max(a->eastDeg, b->eastDeg), std::max(a->northDeg, b->northDeg)};
 }
 
+/**
+ * @p bounds clipped to where @p crs is meant to be used (all of it if
+ * unknown): far from it a projection runs wild, or can't be computed.
+ */
+std::optional<GeoRect> withinAreaOfUse(const std::optional<GeoRect>& bounds,
+                                       const QString& crs)
+{
+  const std::optional<WmtsCrsInfo> info = wmtsCrsInfo(crs);
+  if (!info || !info->areaOfUse) {
+    return bounds;
+  }
+  const GeoRect& use = *info->areaOfUse;
+  if (!bounds) {
+    return use;
+  }
+  return GeoRect{std::max(bounds->westDeg, use.westDeg),
+                 std::max(bounds->southDeg, use.southDeg),
+                 std::min(bounds->eastDeg, use.eastDeg),
+                 std::min(bounds->northDeg, use.northDeg)};
+}
+
 /** @p tileSizePx halved until the server can draw it. */
 int32_t tileSizeWithin(const WmsCapabilities& capabilities, int32_t tileSizePx)
 {
@@ -639,8 +778,12 @@ std::optional<WmsSource> wmsSourceFor(const WmsCapabilities& capabilities,
                 QCoreApplication::translate(
                     "ts::WmsSource",
                     "The server can't draw this in a coordinate system "
-                    "Terra Soar can use (EPSG:4326, CRS:84 or Web "
-                    "Mercator)."));
+                    "Terra Soar can use (EPSG:4326, CRS:84, Web Mercator, "
+                    "or another EPSG system such as the British National "
+                    "Grid, EPSG:27700)."));
+  }
+  if (isReprojectedWmsCrs(source.crs)) {
+    source.bounds = withinAreaOfUse(source.bounds, source.crs);
   }
   source.format = format.isEmpty()
                       ? chooseFormat(capabilities.getMapFormats, opaque)

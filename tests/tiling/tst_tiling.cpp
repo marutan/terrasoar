@@ -188,6 +188,22 @@ public:
   std::vector<ts::TileKey> started;
 };
 
+/** Fails every tile deeper than level 2, as a server with errors there. */
+class FailingDeepProvider : public CountingProvider
+{
+public:
+  ts::ImageLoadResult loadTileImage(ts::TileKey key,
+                                    const std::atomic<bool>& cancelled) override
+  {
+    if (key.level > 2) {
+      ts::ImageLoadResult failed;
+      failed.outcome = ts::ImageLoadResult::Outcome::Failed;
+      return failed;
+    }
+    return CountingProvider::loadTileImage(key, cancelled);
+  }
+};
+
 } // namespace
 
 /** Unit tests for ts/tiling: keys, meshes, selection, cache and loader. */
@@ -1490,6 +1506,34 @@ private slots:
         },
         10000));
     QCOMPARE(provider->loads.load(), 8);
+  }
+
+  void loaderReportsFailures()
+  {
+    // A failed tile wakes the renderer like a loaded one, is known as
+    // failed until it is asked for again, and is news until the next
+    // requests (so a frame acts on it).
+    const std::shared_ptr<FailingDeepProvider> provider =
+        std::make_shared<FailingDeepProvider>();
+    ts::TileLoader loader(provider);
+    std::atomic<int32_t> ready{0};
+    loader.setTilesReadyCallback([&ready]() { ++ready; });
+    const ts::TileKey deep{5, 3, 4};
+    const ts::TileKey shallow{2, 1, 1};
+    loader.setRequests(
+        {ts::TileLoadRequest{deep, 0.0}, ts::TileLoadRequest{shallow, 0.0}});
+    QVERIFY(QTest::qWaitFor([&]() { return ready.load() == 2; }, 10000));
+    QVERIFY(
+        QTest::qWaitFor([&]() { return loader.failedCount() == 1; }, 10000));
+    QVERIFY(loader.hasFailed(deep));
+    QVERIFY(!loader.hasFailed(shallow));
+    QVERIFY(loader.failedSinceRequests());
+    QCOMPARE(loader.takeLoaded(4).size(), std::size_t{1});
+    // Asked for again: still waiting to be retried, no longer news.
+    loader.setRequests({ts::TileLoadRequest{deep, 0.0}});
+    QVERIFY(!loader.failedSinceRequests());
+    QVERIFY(loader.hasFailed(deep));
+    QCOMPARE(loader.outstanding(), 0);
   }
 
   void loaderCancelsUnwantedTiles()

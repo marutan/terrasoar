@@ -206,7 +206,32 @@ FetchOutcome CachedTileFetcher::fromCache(
     const std::lock_guard<std::mutex> lock(m_mutex);
     ++m_statistics.servedStale;
   }
+  noteDelivered(key);
   return FetchOutcome::Data;
+}
+
+void CachedTileFetcher::noteDelivered(TileKey key)
+{
+  // A bound on memory: a long session forgets and starts again (the
+  // coarse tiles are asked for first, so they come back soon).
+  constexpr std::size_t remembered = 200000;
+  const std::lock_guard<std::mutex> lock(m_mutex);
+  if (m_delivered.size() >= remembered) {
+    m_delivered.clear();
+  }
+  m_delivered.insert(key);
+}
+
+bool CachedTileFetcher::coveredByDelivered(TileKey key) const
+{
+  const std::lock_guard<std::mutex> lock(m_mutex);
+  while (key.level > 0) {
+    key = key.parent();
+    if (m_delivered.count(key) != 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void CachedTileFetcher::noteSuccess()
@@ -240,14 +265,21 @@ void CachedTileFetcher::noteUnreachable(const QString& detail)
   }
 }
 
-void CachedTileFetcher::noteServerError(const QString& message)
+void CachedTileFetcher::noteServerError(const QString& message,
+                                        std::optional<TileKey> key)
 {
+  // A coarser tile is drawn in its place: the layer shows a map, so no
+  // Error for it.
+  const bool covered = key && coveredByDelivered(*key);
   {
     const std::lock_guard<std::mutex> lock(m_mutex);
     ++m_statistics.failures;
     m_unreachableInARow = 0;
+    if (covered) {
+      ++m_statistics.coveredFailures;
+    }
   }
-  if (m_report) {
+  if (m_report && !covered) {
     m_report(ProviderStatus{ProviderStatus::State::Error, message});
   }
 }
@@ -310,8 +342,11 @@ bool CachedTileFetcher::fromFreshCache(
   if (!cached || now() >= cached->expiresS || !accept(cached->data)) {
     return false;
   }
-  const std::lock_guard<std::mutex> lock(m_mutex);
-  ++m_statistics.cacheHits;
+  {
+    const std::lock_guard<std::mutex> lock(m_mutex);
+    ++m_statistics.cacheHits;
+  }
+  noteDelivered(key);
   return true;
 }
 
@@ -358,6 +393,9 @@ BlockFetch CachedTileFetcher::fetchBlock(
     return result;
   }
   noteSuccess();
+  for (const BlockPiece& piece : pieces) {
+    noteDelivered(piece.key);
+  }
   const HttpFreshness freshness =
       httpFreshness(response, nowS, m_settings.defaultLifetimeS);
   if (m_cache && freshness.storable) {
@@ -383,8 +421,11 @@ CachedTileFetcher::fetch(TileKey key, const QUrl& url,
       m_cache ? m_cache->find(key) : std::nullopt;
   if (cached && nowS < cached->expiresS) {
     if (accept(cached->data)) {
-      const std::lock_guard<std::mutex> lock(m_mutex);
-      ++m_statistics.cacheHits;
+      {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        ++m_statistics.cacheHits;
+      }
+      noteDelivered(key);
       return FetchOutcome::Data;
     }
     m_cache->remove(key);
@@ -436,15 +477,16 @@ FetchOutcome CachedTileFetcher::answered(
     return FetchOutcome::NoData;
   }
   if (response.status < 200 || response.status >= 300) {
-    noteServerError(m_messages.statusError(response));
+    noteServerError(m_messages.statusError(response), key);
     return staleOrFailed(key, cached.has_value(), accept);
   }
   if (!accept(response.body)) {
-    noteServerError(m_messages.notATile(response));
+    noteServerError(m_messages.notATile(response), key);
     return staleOrFailed(key, cached.has_value(), accept);
   }
   store(key, response, nowS);
   noteSuccess();
+  noteDelivered(key);
   return FetchOutcome::Data;
 }
 

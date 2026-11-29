@@ -32,6 +32,8 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <unordered_set>
 #include <vector>
 
 #include <QByteArray>
@@ -98,6 +100,11 @@ struct WebTileStatistics {
   int32_t skippedOffline = 0;
   /** Of the requests, those for a block of tiles (fetchBlock()). */
   int32_t blockRequests = 0;
+  /**
+   * Of the failures, server errors for a tile a coarser delivered one
+   * covers (drawn enlarged in its place), so not reported as an Error.
+   */
+  int32_t coveredFailures = 0;
 };
 
 /** What became of a request for one tile (CachedTileFetcher::fetch()). */
@@ -162,7 +169,10 @@ struct RegionTileResult {
  * with an error) a saved tile is used however old it is. After
  * failuresBeforeOffline unreachable requests in a row the server is left
  * alone for offlineRetry. The source's status is reported through a
- * callback: Ok, Offline, or Error with a message.
+ * callback: Ok, Offline, or Error with a message. A server error for a
+ * tile whose ancestor has been delivered (a server with nothing past some
+ * zoom level, say) is counted but changes no status: the renderer draws
+ * the coarser tile enlarged there, so the layer still shows a map.
  *
  * What a tile's bytes mean is up to the caller: fetch() hands them to an
  * accept function, which decodes them (keeping the result) and says
@@ -289,7 +299,10 @@ private:
   void store(TileKey key, const HttpResponse& response, int64_t nowS);
   void noteSuccess();
   void noteUnreachable(const QString& detail);
-  void noteServerError(const QString& message);
+  void noteServerError(const QString& message,
+                       std::optional<TileKey> key = std::nullopt);
+  void noteDelivered(TileKey key);
+  bool coveredByDelivered(TileKey key) const;
 
   const QString m_host;
   const std::shared_ptr<NetworkClient> m_network;
@@ -301,6 +314,8 @@ private:
   int32_t m_unreachableInARow = 0;
   std::chrono::steady_clock::time_point m_leftAloneUntil;
   WebTileStatistics m_statistics;
+  /** Tiles delivered (from the server or the cache), for coveredFailures. */
+  std::unordered_set<TileKey, TileKeyHash> m_delivered;
 };
 
 /**

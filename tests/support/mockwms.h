@@ -26,12 +26,15 @@
 #define TS_TESTS_MOCKWMS_H
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include <QBuffer>
 #include <QImage>
@@ -39,6 +42,7 @@
 #include <QUrlQuery>
 
 #include "mockhttpserver.h"
+#include "ts/wmts/wmtscrs.h"
 
 namespace ts::test
 {
@@ -107,6 +111,53 @@ inline QRgb mockWmsColour(double lonDeg, double latDeg, bool transparent)
 }
 
 /**
+ * Draws a GetMap image in another CRS PROJ knows (the British National
+ * Grid, …): each pixel's centre back to longitude and latitude through
+ * PROJ. In 1.3.0 @p bbox is in the CRS's own axis order (northing first
+ * for some). Null for a CRS PROJ doesn't know.
+ */
+// The request's parameters in the order WMS names them.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+inline QImage mockWmsProjectedImage(const QString& version, const QString& crs,
+                                    std::array<double, 4> bbox, int32_t width,
+                                    int32_t height, bool transparent)
+{
+  const std::optional<ts::WmtsCrsInfo> info = ts::wmtsCrsInfo(crs);
+  const ts::WmtsCrsTransform transform(crs);
+  if (!info || !transform.isValid()) {
+    return QImage();
+  }
+  if (version.startsWith(QLatin1String("1.3")) && info->northingFirst) {
+    std::swap(bbox[0], bbox[1]);
+    std::swap(bbox[2], bbox[3]);
+  }
+  std::vector<std::pair<double, double>> points;
+  points.reserve(static_cast<std::size_t>(width) *
+                 static_cast<std::size_t>(height));
+  for (int32_t row = 0; row < height; ++row) {
+    for (int32_t column = 0; column < width; ++column) {
+      points.emplace_back(bbox[0] +
+                              (column + 0.5) * (bbox[2] - bbox[0]) / width,
+                          bbox[3] - (row + 0.5) * (bbox[3] - bbox[1]) / height);
+    }
+  }
+  transform.inverse(points);
+  QImage image(width, height, QImage::Format_ARGB32);
+  std::size_t next = 0;
+  for (int32_t row = 0; row < height; ++row) {
+    for (int32_t column = 0; column < width; ++column) {
+      const std::pair<double, double>& lonLat = points.at(next++);
+      image.setPixel(
+          column, row,
+          std::isnan(lonLat.first)
+              ? qRgba(0, 0, 0, 0)
+              : mockWmsColour(lonLat.first, lonLat.second, transparent));
+    }
+  }
+  return image;
+}
+
+/**
  * Draws the GetMap image for @p query (BBOX, CRS/SRS, VERSION, WIDTH,
  * HEIGHT, TRANSPARENT) pixel by pixel, honouring the axis order of the
  * version and CRS: a correct client gets the same picture of the Earth in
@@ -134,6 +185,11 @@ inline QImage mockWmsImage(const QUrlQuery& query)
   double minY = bbox.at(1).toDouble();
   double maxX = bbox.at(2).toDouble();
   double maxY = bbox.at(3).toDouble();
+  if (crs != QLatin1String("EPSG:3857") && crs != QLatin1String("EPSG:4326") &&
+      crs != QLatin1String("CRS:84")) {
+    return mockWmsProjectedImage(version, crs, {minX, minY, maxX, maxY}, width,
+                                 height, transparent);
+  }
   const bool mercator = crs == QLatin1String("EPSG:3857");
   if (version.startsWith(QLatin1String("1.3")) &&
       crs == QLatin1String("EPSG:4326")) {

@@ -2727,7 +2727,7 @@ private slots:
     broken.layers = QStringList{QStringLiteral("x")};
     broken.styles = QStringList{QString()};
     QJsonObject badSource = broken.toJson();
-    badSource.insert(QStringLiteral("crs"), QStringLiteral("EPSG:2056"));
+    badSource.insert(QStringLiteral("crs"), QStringLiteral("EPSG:999999"));
     ts::LayerDefinition definition;
     definition.id = QStringLiteral("wms:test-broken");
     definition.origin = ts::LayerOrigin::Catalogue;
@@ -2739,7 +2739,7 @@ private slots:
              static_cast<int32_t>(ts::ProviderStatus::State::Error));
     QVERIFY(model->data(brokenIndex, Qt::ToolTipRole)
                 .toString()
-                .contains(QStringLiteral("EPSG:2056")));
+                .contains(QStringLiteral("EPSG:999999")));
     QVERIFY(
         !model->data(brokenIndex, Qt::DecorationRole).value<QIcon>().isNull());
 
@@ -3305,9 +3305,33 @@ private slots:
     QVERIFY(balloon->text().contains(QStringLiteral("Fly there")));
     // Nowhere near a placemark: nothing.
     QCOMPARE(window.identifyAt(ts::LonLat{100.0, -40.0}, 0.001), 0);
-    // Fly There on the Shapes folder.
     ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();
     QVERIFY(dock != nullptr);
+    {
+      // A click on an element on the map makes its entry current in the
+      // tree, its folder opened; a ground overlay's too. A right click
+      // offers its Properties.
+      dock->view()->collapseAll();
+      dock->setCurrentIndex(document);
+      window.identifyAt(ts::LonLat{-1.8904, 52.4862}, 0.001);
+      QCOMPARE(dock->currentIndex(), point);
+      QVERIFY(dock->view()->isExpanded(shapes));
+      window.identifyAt(ts::LonLat{1.0, 41.0}, 0.001);
+      QCOMPARE(model->data(dock->currentIndex()).toString(),
+               QStringLiteral("A quad"));
+      dock->setCurrentIndex(document);
+      const std::unique_ptr<QMenu> mapMenu =
+          window.kmlMapMenu(ts::LonLat{-1.8904, 52.4862}, 0.001);
+      if (!mapMenu) {
+        QFAIL("no menu on the map");
+      }
+      QCOMPARE(dock->currentIndex(), point);
+      const QAction* properties = mapMenu->findChild<QAction*>(
+          QStringLiteral("kmlMapPropertiesAction"));
+      QVERIFY(properties != nullptr && properties->isEnabled());
+      QVERIFY(!window.kmlMapMenu(ts::LonLat{100.0, -40.0}, 0.001));
+    }
+    // Fly There on the Shapes folder.
     QMenu* menu = dock->contextMenu(shapes);
     if (menu == nullptr) {
       QFAIL("no context menu");
@@ -4187,6 +4211,55 @@ private slots:
     QVERIFY(window.addKmlGroundOverlay(
         QStringLiteral(TS_TEST_DATA_DIR "/kml/images/overlay.png"),
         ts::RegionGeometry::rectangle(20.0, 0.0, 30.0, 5.0)));
+    {
+      // Dragging a corner (SW, SE, NE, NW) moves the two beside it with it
+      // and previews the picture; nothing changes until it is let go.
+      const std::size_t last = document->document().root.children.size() - 1;
+      const std::function<ts::KmlLatLonBox()> box = [document, last]() {
+        return document->document().root.children.at(last).latLonBox.value_or(
+            ts::KmlLatLonBox{});
+      };
+      QCOMPARE(view->editHandles().size(), std::size_t{5});
+      QVERIFY(view->editHandles().at(4).centre);
+      emit view->handleDragged(0, ts::LonLat{18.0, -1.0});
+      QCOMPARE(view->editHandles().at(1).at.lonDeg, 30.0);
+      QCOMPARE(view->editHandles().at(1).at.latDeg, -1.0);
+      QCOMPARE(view->editHandles().at(3).at.lonDeg, 18.0);
+      QCOMPARE(view->editHandles().at(3).at.latDeg, 5.0);
+      QCOMPARE(view->editHandles().at(2).at.lonDeg, 30.0);
+      QVERIFY(view->hasGroundOverlayPreview());
+      QCOMPARE(box().west, 20.0);
+      view->dragHandle(0, ts::LonLat{18.0, -1.0});
+      QVERIFY(!view->hasGroundOverlayPreview());
+      QCOMPARE(box().west, 18.0);
+      QCOMPARE(box().south, -1.0);
+      QVERIFY(window.undoKml());
+      QCOMPARE(box().west, 20.0);
+      // Its centre (the cross) moves it whole, the corners with it.
+      emit view->handleDragged(4, ts::LonLat{26.0, 3.5});
+      QCOMPARE(view->editHandles().at(0).at.lonDeg, 21.0);
+      QCOMPARE(view->editHandles().at(2).at.latDeg, 6.0);
+      QVERIFY(view->hasGroundOverlayPreview());
+      view->dragHandle(4, ts::LonLat{26.0, 3.5});
+      QVERIFY(!view->hasGroundOverlayPreview());
+      QCOMPARE(box().west, 21.0);
+      QCOMPARE(box().east, 31.0);
+      QCOMPARE(box().south, 1.0);
+      QCOMPARE(box().north, 6.0);
+      QVERIFY(window.undoKml());
+      QCOMPARE(box().west, 20.0);
+      // A click on it (or a right click) selects it, its entry current.
+      window.selectKmlFeature(QString(), QString());
+      window.identifyAt(ts::LonLat{25.0, 2.5}, 0.001);
+      QCOMPARE(window.selectedKmlFeature().value_or(QString()),
+               QString::number(last));
+      QCOMPARE(model->data(dock->currentIndex()).toString(),
+               QStringLiteral("overlay"));
+      window.selectKmlFeature(QString(), QString());
+      QVERIFY(window.kmlMapMenu(ts::LonLat{25.0, 2.5}, 0.001) != nullptr);
+      QCOMPARE(window.selectedKmlFeature().value_or(QString()),
+               QString::number(last));
+    }
     // Properties: a name, a time, data.
     ts::KmlFeature changed = document->document().root.children.front();
     changed.name = QStringLiteral("Home");
@@ -4529,6 +4602,19 @@ private slots:
     QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() +
                  200);
     QCOMPARE(clicked.count(), 1);
+    // A right click is reported at once (for a menu), a right drag not.
+    QSignalSpy rightClicked(globe, &ts::GlobeView::pointRightClicked);
+    QTest::mouseClick(globe, Qt::RightButton, Qt::NoModifier, middle);
+    QCOMPARE(rightClicked.count(), 1);
+    QCOMPARE(clicked.count(), 1);
+    QTest::mousePress(globe, Qt::RightButton, Qt::NoModifier, middle);
+    QMouseEvent turn(QEvent::MouseMove, QPointF(middle + QPoint(40, 0)),
+                     QPointF(globe->mapToGlobal(middle + QPoint(40, 0))),
+                     Qt::NoButton, Qt::RightButton, Qt::NoModifier);
+    QApplication::sendEvent(globe, &turn);
+    QTest::mouseRelease(globe, Qt::RightButton, Qt::NoModifier,
+                        middle + QPoint(40, 0));
+    QCOMPARE(rightClicked.count(), 1);
   }
 
   void offlineRegionEndToEnd()

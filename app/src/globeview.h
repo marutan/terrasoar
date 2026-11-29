@@ -36,6 +36,7 @@
 #include <QImage>
 #include <QMetaType>
 #include <QOpenGLWidget>
+#include <QPoint>
 #include <QPointF>
 #include <QPolygonF>
 #include <QString>
@@ -145,6 +146,8 @@ struct EditHandleDraw {
   LonLat at;
   /** True for the middle of an edge. */
   bool middle = false;
+  /** True for the centre of a ground overlay (moves it whole): a cross. */
+  bool centre = false;
 };
 
 /** A picture fixed to the screen over the view (a KML ScreenOverlay). */
@@ -339,10 +342,30 @@ public:
 
   /**
    * Sets the handles of the shape being edited (none to stop): drawn on
-   * the ground; left-dragging one moves it (handleMoved() when let go),
-   * right-clicking a vertex asks for it to go (handleDeleteRequested()).
+   * the ground; left-dragging one moves it (handleDragged() as it goes,
+   * handleMoved() when let go), right-clicking a vertex asks for it to go
+   * (handleDeleteRequested()).
    */
   void setEditHandles(std::vector<EditHandleDraw> handles);
+
+  /**
+   * Moves the handles to @p positions (one per handle, else ignored)
+   * without ending a drag: the others a dragged one moves with it.
+   */
+  void moveEditHandles(const std::vector<LonLat>& positions);
+
+  /**
+   * Draws @p image on the ground where @p box places it, over the imagery,
+   * with its outline (a null image: the outline only): a GroundOverlay
+   * being reshaped. Shown until clearGroundOverlayPreview().
+   */
+  void setGroundOverlayPreview(QImage image, const KmlLatLonBox& box);
+
+  /** Stops drawing the ground overlay preview. */
+  void clearGroundOverlayPreview();
+
+  /** Returns true while a ground overlay preview is drawn (for tests). */
+  bool hasGroundOverlayPreview() const { return m_overlayPreview.has_value(); }
 
   /** Returns the handles set. */
   const std::vector<EditHandleDraw>& editHandles() const
@@ -579,10 +602,24 @@ signals:
   void pointClicked(ts::LonLat point, double degreesPerPixel);
 
   /**
+   * The user right-clicked the globe or map at @p point (a press and
+   * release without dragging, which would turn the view), at @p globalPx on
+   * the screen; @p degreesPerPixel as pointClicked(). For a context menu.
+   */
+  void pointRightClicked(ts::LonLat point, double degreesPerPixel,
+                         QPoint globalPx);
+
+  /**
    * The user clicked marker @p index (setMarkers()); pointClicked() isn't
    * emitted then.
    */
   void markerClicked(int32_t index);
+
+  /**
+   * Edit handle @p index is being dragged and is at @p to now (emitted as
+   * the pointer moves, before handleMoved()).
+   */
+  void handleDragged(int32_t index, ts::LonLat to);
 
   /** The user dragged edit handle @p index to @p to (setEditHandles()). */
   void handleMoved(int32_t index, ts::LonLat to);
@@ -642,12 +679,14 @@ private:
   std::optional<QPointF> billboardOnScreen(const BillboardDraw& billboard);
   void drawScreenOverlays();
   void drawEditHandles();
+  void drawGroundOverlayPreview();
   int32_t handleAt(QPointF positionPx);
   std::optional<QPointF> groundOnScreen(LonLat point);
   double groundHeightM(double latDeg, double lonDeg);
   Vec3 overlayEcef(double latDeg, double lonDeg, double heightM,
                    OverlayHeight height);
   void reportClick();
+  double degreesPerPixelAt(QPointF positionPx, LonLat point);
   void drawOverlay();
   void drawAttributions();
   void drawScaleBar();
@@ -721,11 +760,21 @@ private:
   std::vector<EditHandleDraw> m_editHandles;
   /** The handle being dragged, -1 for none. */
   int32_t m_dragHandle = -1;
+
+  /** A ground overlay being reshaped (setGroundOverlayPreview()). */
+  struct OverlayPreview {
+    QImage image;
+    KmlLatLonBox box;
+  };
+  /** The ground overlay preview drawn, if any. */
+  std::optional<OverlayPreview> m_overlayPreview;
   int32_t m_raisedDrawn = 0;
   int32_t m_billboardsDrawn = 0;
   int32_t m_labelsDrawn = 0;
   /** Where a left press that may become a click was. */
   std::optional<QPointF> m_clickPressPx;
+  /** Where the right button went down, until the pointer moves away. */
+  std::optional<QPointF> m_rightPressPx;
   /** Waits out a double click before reporting a click. */
   QTimer* m_clickTimer = nullptr;
   /** Where the click to report was. */

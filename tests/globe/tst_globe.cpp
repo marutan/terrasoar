@@ -192,6 +192,36 @@ public:
 };
 
 /**
+ * A solid colour with no tiles past level @p deepest, whatever maximum
+ * level it claims: a server that stops there, answering @p past (NoData
+ * for 404, Failed for any other error).
+ */
+class ShallowSolid : public ts::SolidColorImageryProvider
+{
+public:
+  ShallowSolid(const QColor& color, int32_t deepest,
+               ts::ImageLoadResult::Outcome past)
+      : ts::SolidColorImageryProvider(color), m_deepest(deepest), m_past(past)
+  {
+  }
+
+  ts::ImageLoadResult loadTileImage(ts::TileKey key,
+                                    const std::atomic<bool>& cancelled) override
+  {
+    if (key.level > m_deepest) {
+      ts::ImageLoadResult nothing;
+      nothing.outcome = m_past;
+      return nothing;
+    }
+    return ts::SolidColorImageryProvider::loadTileImage(key, cancelled);
+  }
+
+private:
+  int32_t m_deepest;
+  ts::ImageLoadResult::Outcome m_past;
+};
+
+/**
  * Blanks the pixels of both @p images that don't show a point inside
  * @p bounds, a little inside the edge (where both layers have pixels).
  */
@@ -919,6 +949,53 @@ private slots:
     const QString failure = ts::test::checkGolden(
         image, QString::fromLatin1(QTest::currentDataTag()), goldenTolerance);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
+  }
+
+  void coarserImagePastTheData_data()
+  {
+    QTest::addColumn<int32_t>("past");
+    QTest::newRow("not-found")
+        << static_cast<int32_t>(ts::ImageLoadResult::Outcome::NoData);
+    QTest::newRow("server-error")
+        << static_cast<int32_t>(ts::ImageLoadResult::Outcome::Failed);
+  }
+
+  void coarserImagePastTheData()
+  {
+    // Zoomed in far past a source's deepest tiles, whether the server
+    // says it has none or fails: its deepest image is drawn enlarged, not
+    // nothing.
+    TS_TEST_REQUIRE_GL(*m_gl);
+    QFETCH(int32_t, past);
+    m_gl->makeCurrent();
+    ts::GlobeStyle style;
+    style.graticule = false;
+    m_renderer->setStyle(style);
+    m_renderer->setImageryProvider(std::make_shared<ShallowSolid>(
+        QColor(0, 200, 0), 3, static_cast<ts::ImageLoadResult::Outcome>(past)));
+    const QImage image =
+        renderSettled(makeCamera(ts::CameraPose{51.5, -0.1, 2.0e4, 0.0, 0.0}));
+    const ts::TileStatistics tiles = m_renderer->tileStatistics();
+    m_gl->makeCurrent();
+    m_renderer->setImageryProvider(nullptr);
+    m_renderer->setStyle(ts::GlobeStyle());
+    if (image.isNull()) {
+      QFAIL("never settled");
+    }
+    QVERIFY2(tiles.deepestLevel > 8,
+             qPrintable(QString::number(tiles.deepestLevel)));
+    int32_t green = 0;
+    for (int32_t y = 0; y < image.height(); y += 8) {
+      for (int32_t x = 0; x < image.width(); x += 8) {
+        const QColor c = image.pixelColor(x, y);
+        green += c.green() > c.red() + 60 && c.green() > c.blue() + 60 ? 1 : 0;
+      }
+    }
+    const int32_t samples =
+        ((image.width() + 7) / 8) * ((image.height() + 7) / 8);
+    QVERIFY2(
+        green == samples,
+        qPrintable(QStringLiteral("%1 of %2 green").arg(green).arg(samples)));
   }
 
   void layersShareSources()

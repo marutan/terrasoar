@@ -364,6 +364,12 @@ private:
   std::shared_ptr<const HeightTile> heightsFor(TileKey key, bool exact);
   void applySelectionSettings();
   void requestImages(const Camera& camera);
+  bool requestCoarserImage(Source& source, TileKey key,
+                           std::unordered_set<TileKey, TileKeyHash>& seen,
+                           std::vector<TileLoadRequest>& requests) const;
+  void requestSourceImage(Source& source, TileKey wanted,
+                          std::unordered_set<TileKey, TileKeyHash>& seen,
+                          std::vector<TileLoadRequest>& requests);
   static TileKey sourceKey(const Source& source, TileKey key);
   double effectiveAlpha(const Layer& layer) const;
   bool hidesBelow(const Layer& layer, TileKey tile) const;
@@ -431,6 +437,8 @@ private:
   std::vector<double> m_groupAlphas;
   std::vector<DrawTile> m_drawTiles;
   bool m_meshesPending = false;
+  /** The last requests asked for a coarser image in place of a missing one. */
+  bool m_seekingCoarser = false;
   MotionHold m_motion;
   double m_morph = 0.0;
   std::uint64_t m_frame = 0;

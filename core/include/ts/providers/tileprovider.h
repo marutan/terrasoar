@@ -141,7 +141,7 @@ struct ImageLoadResult {
   /** The outcome. */
   enum class Outcome {
     Image,     ///< image holds the tile.
-    NoData,    ///< The source has nothing there (for good).
+    NoData,    ///< Nothing there (for good): drawn from a coarser tile.
     Failed,    ///< Nothing now; worth asking again later (a network error).
     Cancelled, ///< Given up because it was cancelled.
   };

@@ -37,6 +37,7 @@
 
 #include "ts/providers/tileprovider.h"
 #include "ts/tiling/tilekey.h"
+#include "ts/wmts/projectedtile.h"
 
 namespace ts
 {
@@ -66,9 +67,11 @@ struct WmsSource {
   /** True to ask for a transparent background (overlays). */
   bool transparent = true;
   /**
-   * The CRS to request in, as the server writes it: geographic
-   * (EPSG:4326, CRS:84) when offered, else Web Mercator (EPSG:3857 and
-   * its older codes), reprojected when drawn.
+   * The CRS to request in (see chooseCrs()): geographic (EPSG:4326,
+   * CRS:84) when offered, else Web Mercator (EPSG:3857 and its older
+   * codes), reprojected when drawn; else another EPSG system PROJ knows
+   * (such as the British National Grid, EPSG:27700), reprojected into
+   * geographic tiles as they are loaded (wmsProjectedRequest()).
    */
   QString crs = QStringLiteral("EPSG:4326");
   /** Image size per tile, pixels. */
@@ -125,11 +128,19 @@ bool isGeographicCrs(const QString& crs);
 bool isWebMercatorCrs(const QString& crs);
 
 /**
+ * Returns true for an EPSG code PROJ knows as a 2D CRS that is neither
+ * geographic WGS 84 nor Web Mercator (the British National Grid,
+ * EPSG:27700, …): its images are reprojected into geographic tiles.
+ */
+bool isReprojectedWmsCrs(const QString& crs);
+
+/**
  * Returns the CRS to request a layer offered in @p offered in, for WMS
  * @p version: geographic if possible (CRS:84 first in 1.3.0, whose
- * EPSG:4326 has latitude first), else Web Mercator; empty if neither.
- * The code is returned in its usual upper-case spelling, whatever the
- * server wrote.
+ * EPSG:4326 has latitude first), else Web Mercator, else the first other
+ * EPSG system PROJ knows (isReprojectedWmsCrs()); empty if none. The
+ * code is returned in its usual upper-case spelling, whatever the server
+ * wrote.
  */
 QString chooseCrs(const QStringList& offered, const QString& version);
 
@@ -153,7 +164,9 @@ bool isTransparentFormat(const QString& format);
  *   clipped to the Mercator limit first.
  *
  * Numbers are written in the shortest form that reads back exactly.
- * Empty if @p crs is neither geographic nor Web Mercator.
+ * Empty if @p crs is neither geographic nor Web Mercator (another CRS's
+ * BBOX comes from wmsProjectedRequest(): in 1.3.0 in the CRS's own axis
+ * order, northing first for some; in 1.1.1 easting first).
  */
 QString bboxParameter(const QString& version, const QString& crs,
                       const GeoRect& rect);
@@ -163,6 +176,32 @@ QString bboxParameter(const QString& version, const QString& crs,
  * (±85.051 129°), or nothing if nothing is left.
  */
 std::optional<GeoRect> webMercatorCoverage(const GeoRect& rect);
+
+/**
+ * A GetMap request in a reprojected CRS (isReprojectedWmsCrs()) for one
+ * quadtree tile: the tile's points in the CRS, and the image asked for
+ * around them, with square pixels and a margin of two.
+ */
+struct WmsProjectedRequest {
+  /** The tile (clipped to the source's bounds) in the CRS. */
+  ProjectedTileGrid grid;
+  /** Where the image lies in the CRS. */
+  ProjectedImagePlacement placement;
+  /** The BBOX: least and greatest easting and northing, as in grid.extent. */
+  GeoRect extent;
+  /** WIDTH. */
+  int32_t widthPx = 0;
+  /** HEIGHT. */
+  int32_t heightPx = 0;
+};
+
+/**
+ * Returns the request for tile @p key of @p source in a reprojected CRS;
+ * nothing for another CRS, or where the tile is outside the source's
+ * bounds or PROJ can't place it.
+ */
+std::optional<WmsProjectedRequest> wmsProjectedRequest(const WmsSource& source,
+                                                       TileKey key);
 
 /**
  * Returns the GetMap URL for tile @p key of @p source, or an empty URL

@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <utility>
 
+#include <QPointF>
 #include <QStringList>
 
 #include "ts/kml/kmlfeatureprovider.h"
@@ -128,13 +129,51 @@ std::vector<KmlCoordinate> overlayCorners(const KmlFeature& overlay)
           KmlCoordinate{box.west, box.north, 0.0}};
 }
 
+/** The handle in the middle of a ground overlay (after its corners). */
+constexpr int32_t overlayCentre = 4;
+
+/** A ground overlay's centre: between its corners (lon x, lat y). */
+QPointF overlayCentreOf(const KmlFeature& overlay)
+{
+  const std::vector<KmlCoordinate> corners = overlayCorners(overlay);
+  double lon = 0.0;
+  double lat = 0.0;
+  for (const KmlCoordinate& c : corners) {
+    // Longitudes continuous from the first corner (across 180°).
+    double l = c.lonDeg;
+    while (l - corners.front().lonDeg > 180.0) {
+      l -= 360.0;
+    }
+    while (l - corners.front().lonDeg < -180.0) {
+      l += 360.0;
+    }
+    lon += l;
+    lat += c.latDeg;
+  }
+  const double n = static_cast<double>(corners.size());
+  return QPointF(lon / n, lat / n);
+}
+
 // Longitude, then latitude, as everywhere in the program.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 bool moveOverlayCorner(KmlFeature& overlay, int32_t index, double lonDeg,
                        double latDeg)
 {
-  if (!overlay.latLonBox || index < 0 || index > 3) {
+  if (!overlay.latLonBox || index < 0 || index > overlayCentre) {
     return false;
+  }
+  if (index == overlayCentre) {
+    // The whole overlay, the shorter way round.
+    const QPointF centre = overlayCentreOf(overlay);
+    double dLon = lonDeg - centre.x();
+    while (dLon > 180.0) {
+      dLon -= 360.0;
+    }
+    while (dLon < -180.0) {
+      dLon += 360.0;
+    }
+    kmlTranslate(overlay, dLon, latDeg - centre.y());
+    return true;
   }
   KmlLatLonBox& box = *overlay.latLonBox;
   if (box.quad.size() == 4) {
@@ -320,9 +359,12 @@ std::vector<KmlHandle> kmlHandles(const KmlFeature& placemark)
       placemark.latLonBox) {
     const std::vector<KmlCoordinate> corners = overlayCorners(placemark);
     for (std::size_t i = 0; i < corners.size(); ++i) {
-      handles.push_back(KmlHandle{0, static_cast<int32_t>(i), false,
+      handles.push_back(KmlHandle{0, static_cast<int32_t>(i), false, false,
                                   corners[i].lonDeg, corners[i].latDeg});
     }
+    const QPointF centre = overlayCentreOf(placemark);
+    handles.push_back(
+        KmlHandle{0, overlayCentre, false, true, centre.x(), centre.y()});
     return handles;
   }
   KmlFeature copy = placemark;
@@ -334,7 +376,8 @@ std::vector<KmlHandle> kmlHandles(const KmlFeature& placemark)
     const int32_t index = static_cast<int32_t>(r);
     for (int32_t i = 0; i < n; ++i) {
       const KmlCoordinate& at = c[static_cast<std::size_t>(i)];
-      handles.push_back(KmlHandle{index, i, false, at.lonDeg, at.latDeg});
+      handles.push_back(
+          KmlHandle{index, i, false, false, at.lonDeg, at.latDeg});
     }
     if (ring.fixed) {
       continue;
@@ -344,7 +387,7 @@ std::vector<KmlHandle> kmlHandles(const KmlFeature& placemark)
     for (int32_t i = 0; i < edges; ++i) {
       const KmlCoordinate& a = c[static_cast<std::size_t>(i)];
       const KmlCoordinate& b = c[static_cast<std::size_t>((i + 1) % n)];
-      handles.push_back(KmlHandle{index, i + 1, true,
+      handles.push_back(KmlHandle{index, i + 1, true, false,
                                   (a.lonDeg + b.lonDeg) / 2.0,
                                   (a.latDeg + b.latDeg) / 2.0});
     }

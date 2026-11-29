@@ -51,6 +51,7 @@
 #include "layertreedock.h"
 #include "mainwindow.h"
 #include "ts/kml/kmlfeatureprovider.h"
+#include "ts/kml/kmloverlays.h"
 #include "ts/kml/kmlreader.h"
 #include "ts/kml/kmlwriter.h"
 #include "ts/layers/layertreemodel.h"
@@ -293,6 +294,10 @@ void MainWindow::createKmlEditing()
           &MainWindow::kmlEntryChosen);
 
   if (m_globeView != nullptr) {
+    connect(m_globeView, &GlobeView::pointRightClicked, this,
+            &MainWindow::kmlRightClicked);
+    connect(m_globeView, &GlobeView::handleDragged, this,
+            &MainWindow::kmlHandleDragged);
     connect(m_globeView, &GlobeView::handleMoved, this,
             &MainWindow::kmlHandleMoved);
     connect(m_globeView, &GlobeView::handleDeleteRequested, this,
@@ -584,6 +589,7 @@ std::optional<QString> MainWindow::selectedKmlFeature() const
 
 void MainWindow::showKmlHandles()
 {
+  endKmlDragPreview();
   m_kmlHandles.clear();
   const std::pair<QString, QString> selection =
       m_kmlSelection.value_or(std::pair<QString, QString>());
@@ -600,8 +606,8 @@ void MainWindow::showKmlHandles()
   std::vector<EditHandleDraw> draws;
   draws.reserve(m_kmlHandles.size());
   for (const KmlHandle& handle : m_kmlHandles) {
-    draws.push_back(
-        EditHandleDraw{LonLat{handle.lonDeg, handle.latDeg}, handle.middle});
+    draws.push_back(EditHandleDraw{LonLat{handle.lonDeg, handle.latDeg},
+                                   handle.middle, handle.centre});
   }
   m_globeView->setEditHandles(std::move(draws));
 }
@@ -1002,33 +1008,15 @@ bool MainWindow::kmlClicked(LonLat point, double degreesPerPixel)
     addKmlPlacemark(point);
     return true;
   }
-  if (m_kmlEdits.empty()) {
-    return false;
+  // The element there: its entry current in the layer tree; one of a
+  // document being edited selected too.
+  const std::optional<KmlHit> hit = kmlItemAt(point, degreesPerPixel);
+  if (hit && !hit->nodeId.isEmpty()) {
+    showLayerNode(hit->nodeId);
   }
-  // A placemark of a document being edited: selected.
-  const LayerStack stack = drawnStack();
-  for (std::size_t i = stack.vectors.size(); i-- > 0;) {
-    const QJsonObject& source = stack.vectors[i].definition.source;
-    const QString key = source.value(QStringLiteral("path")).toString();
-    if (source.value(QStringLiteral("kind")).toString() !=
-            QLatin1String("kml") ||
-        kmlEditDocument(key) == nullptr) {
-      continue;
-    }
-    const std::shared_ptr<KmlFeatureProvider> provider =
-        std::dynamic_pointer_cast<KmlFeatureProvider>(
-            m_registry->features(source, nullptr));
-    const std::vector<const KmlFeature*> found =
-        provider ? provider->placemarksAt(GeoPoint{point.latDeg, point.lonDeg},
-                                          4.0 * degreesPerPixel)
-                 : std::vector<const KmlFeature*>{};
-    const std::optional<QString> path =
-        found.empty() ? std::nullopt
-                      : kmlPathOf(*provider->document(), found.front());
-    if (path) {
-      selectKmlFeature(key, *path);
-      return true;
-    }
+  if (hit && kmlEditDocument(hit->file) != nullptr) {
+    selectKmlFeature(hit->file, hit->path);
+    return true;
   }
   if (m_kmlSelection) {
     selectKmlFeature(QString(), QString());
@@ -1036,8 +1024,205 @@ bool MainWindow::kmlClicked(LonLat point, double degreesPerPixel)
   return false;
 }
 
+std::optional<MainWindow::KmlHit> MainWindow::kmlItemAt(LonLat point,
+                                                        double degreesPerPixel)
+{
+  // What is drawn, topmost first: placemarks (over the imagery), then
+  // ground overlays.
+  const LayerStack stack = drawnStack();
+  for (std::size_t i = stack.vectors.size(); i-- > 0;) {
+    const QJsonObject& source = stack.vectors[i].definition.source;
+    if (source.value(QStringLiteral("kind")).toString() !=
+        QLatin1String("kml")) {
+      continue;
+    }
+    const std::shared_ptr<KmlFeatureProvider> provider =
+        std::dynamic_pointer_cast<KmlFeatureProvider>(
+            m_registry->features(source, nullptr));
+    if (!provider) {
+      continue;
+    }
+    const std::vector<const KmlFeature*> found = provider->placemarksAt(
+        GeoPoint{point.latDeg, point.lonDeg}, 4.0 * degreesPerPixel);
+    const std::optional<QString> path =
+        found.empty() ? std::nullopt
+                      : kmlPathOf(*provider->document(), found.front());
+    if (path) {
+      const QString file = provider->document()->path;
+      return KmlHit{file, *path, kmlNodeFor(file, *path)};
+    }
+  }
+  for (std::size_t i = stack.imagery.size(); i-- > 0;) {
+    const QJsonObject& source = stack.imagery[i].definition.source;
+    if (source.value(QStringLiteral("kind")).toString() !=
+            QLatin1String("kmloverlay") ||
+        stack.imagery[i].alpha <= 0.0) {
+      continue;
+    }
+    const QString file = source.value(QStringLiteral("path")).toString();
+    const QString path = source.value(QStringLiteral("feature")).toString();
+    const std::shared_ptr<const KmlDocument> document =
+        sharedKmlDocument(file, nullptr);
+    const KmlFeature* overlay =
+        document ? kmlFeatureAt(*document, path) : nullptr;
+    if (overlay != nullptr && overlay->latLonBox &&
+        kmlOverlayImagePoint(*overlay->latLonBox, point.lonDeg, point.latDeg)) {
+      return KmlHit{file, path, kmlNodeFor(file, path)};
+    }
+  }
+  return std::nullopt;
+}
+
+QString MainWindow::kmlNodeFor(const QString& file, QString path) const
+{
+  // The element's own entry, else the nearest enclosing one's (a place
+  // listed with its folder).
+  for (;;) {
+    for (const std::pair<const QString, std::pair<QString, QString>>& node :
+         m_kmlNodes) {
+      if (node.second.first == file && node.second.second == path &&
+          m_layers->indexOfId(node.first).isValid()) {
+        return node.first;
+      }
+    }
+    if (path.isEmpty()) {
+      return QString();
+    }
+    // int in Qt 5, qsizetype in Qt 6; a path is short.
+    const int32_t dot =
+        static_cast<int32_t>(path.lastIndexOf(QLatin1Char('.')));
+    path = dot < 0 ? QString() : path.left(dot);
+  }
+}
+
+void MainWindow::showLayerNode(const QString& nodeId)
+{
+  const QModelIndex index = m_layers->indexOfId(nodeId);
+  if (!index.isValid()) {
+    return;
+  }
+  QTreeView* tree = m_layerDock->view();
+  for (QModelIndex up = index.parent(); up.isValid(); up = up.parent()) {
+    tree->expand(up);
+  }
+  m_layerDock->setCurrentIndex(index);
+  tree->scrollTo(index);
+}
+
+std::unique_ptr<QMenu> MainWindow::kmlMapMenu(LonLat point,
+                                              double degreesPerPixel)
+{
+  const std::optional<KmlHit> hit = kmlItemAt(point, degreesPerPixel);
+  if (!hit || hit->nodeId.isEmpty()) {
+    return nullptr;
+  }
+  showLayerNode(hit->nodeId);
+  const bool edited = kmlEditDocument(hit->file) != nullptr;
+  if (edited) {
+    selectKmlFeature(hit->file, hit->path);
+  }
+  std::unique_ptr<QMenu> menu = std::make_unique<QMenu>(this);
+  QAction* properties = menu->addAction(tr("Properties…"));
+  properties->setObjectName(QStringLiteral("kmlMapPropertiesAction"));
+  const QString nodeId = hit->nodeId;
+  properties->setEnabled(edited || kmlEntryFeature(nodeId) != nullptr);
+  // Queued: the dialog opens once the menu has gone.
+  connect(
+      properties, &QAction::triggered, this,
+      [this, edited, nodeId]() {
+        if (edited) {
+          showKmlProperties();
+        } else {
+          showKmlEntryProperties(nodeId);
+        }
+      },
+      Qt::QueuedConnection);
+  return menu;
+}
+
+void MainWindow::kmlRightClicked(LonLat point, double degreesPerPixel,
+                                 QPoint globalPx)
+{
+  if (m_kmlDrawing != NotDrawing) {
+    return;
+  }
+  const std::unique_ptr<QMenu> menu = kmlMapMenu(point, degreesPerPixel);
+  if (menu) {
+    menu->exec(globalPx);
+  }
+}
+
+void MainWindow::kmlHandleDragged(int32_t index, LonLat to)
+{
+  if (!m_kmlSelection || m_globeView == nullptr || index < 0 ||
+      static_cast<std::size_t>(index) >= m_kmlHandles.size()) {
+    return;
+  }
+  const KmlHandle handle = m_kmlHandles[static_cast<std::size_t>(index)];
+  if (handle.middle) {
+    return; // a vertex to be: nothing else moves
+  }
+  const KmlEditDocument* document = kmlEditDocument(m_kmlSelection->first);
+  const KmlFeature* feature =
+      document != nullptr
+          ? kmlFeatureAt(document->document(), m_kmlSelection->second)
+          : nullptr;
+  if (feature == nullptr) {
+    return;
+  }
+  // The feature as it would be let go here: the handles that move with
+  // this one (a box's neighbouring corners, the middles of the edges).
+  KmlFeature moved = *feature;
+  if (!kmlMoveVertex(moved, handle.ring, handle.index, to.lonDeg, to.latDeg)) {
+    return;
+  }
+  const std::vector<KmlHandle> handles = kmlHandles(moved);
+  if (handles.size() != m_kmlHandles.size()) {
+    return;
+  }
+  std::vector<LonLat> positions;
+  positions.reserve(handles.size());
+  for (const KmlHandle& at : handles) {
+    positions.push_back(LonLat{at.lonDeg, at.latDeg});
+  }
+  positions[static_cast<std::size_t>(index)] = to; // under the pointer
+  m_globeView->moveEditHandles(positions);
+  if (moved.kind != KmlFeature::Kind::GroundOverlay || !moved.latLonBox) {
+    return;
+  }
+  if (!m_kmlDragOverlay) {
+    // The picture, small enough to draw each frame; the layer hidden.
+    constexpr int32_t previewPx = 1024;
+    m_kmlDragPicture = kmlOverlayLocalPicture(document->document(), *feature);
+    if (m_kmlDragPicture.width() > previewPx ||
+        m_kmlDragPicture.height() > previewPx) {
+      m_kmlDragPicture = m_kmlDragPicture.scaled(
+          previewPx, previewPx, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    m_kmlDragOverlay = m_kmlSelection;
+    QStringList errors;
+    applyImageryDraws(drawnStack(), &errors);
+  }
+  m_globeView->setGroundOverlayPreview(m_kmlDragPicture, *moved.latLonBox);
+}
+
+void MainWindow::endKmlDragPreview()
+{
+  if (!m_kmlDragOverlay) {
+    return;
+  }
+  m_kmlDragOverlay.reset();
+  m_kmlDragPicture = QImage();
+  if (m_globeView != nullptr) {
+    m_globeView->clearGroundOverlayPreview();
+    QStringList errors;
+    applyImageryDraws(drawnStack(), &errors);
+  }
+}
+
 void MainWindow::kmlHandleMoved(int32_t index, LonLat to)
 {
+  endKmlDragPreview();
   if (!m_kmlSelection || index < 0 ||
       static_cast<std::size_t>(index) >= m_kmlHandles.size()) {
     return;
@@ -1049,19 +1234,22 @@ void MainWindow::kmlHandleMoved(int32_t index, LonLat to)
   if (document == nullptr) {
     return;
   }
-  document->edit(handle.middle ? tr("Add Point") : tr("Move Point"),
-                 [&](KmlDocument& changed) {
-                   KmlFeature* feature = kmlFeatureAt(changed, path);
-                   if (feature == nullptr) {
-                     return false;
-                   }
-                   return handle.middle ? kmlInsertVertex(*feature, handle.ring,
-                                                          handle.index,
-                                                          to.lonDeg, to.latDeg)
-                                        : kmlMoveVertex(*feature, handle.ring,
-                                                        handle.index, to.lonDeg,
-                                                        to.latDeg);
-                 });
+  QString description = tr("Move Point");
+  if (handle.middle) {
+    description = tr("Add Point");
+  } else if (handle.centre) {
+    description = tr("Move Overlay");
+  }
+  document->edit(description, [&](KmlDocument& changed) {
+    KmlFeature* feature = kmlFeatureAt(changed, path);
+    if (feature == nullptr) {
+      return false;
+    }
+    return handle.middle ? kmlInsertVertex(*feature, handle.ring, handle.index,
+                                           to.lonDeg, to.latDeg)
+                         : kmlMoveVertex(*feature, handle.ring, handle.index,
+                                         to.lonDeg, to.latDeg);
+  });
   refreshKmlDocument(key);
 }
 

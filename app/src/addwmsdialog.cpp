@@ -50,6 +50,7 @@
 #include "timemodebox.h"
 #include "ts/network/networkclient.h"
 #include "ts/wms/wmssource.h"
+#include "ts/wmts/wmtscrs.h"
 #include "wmscataloguefile.h"
 
 namespace ts
@@ -515,10 +516,17 @@ void AddWmsDialog::showDetails(const WmsSource& chosen)
 {
   const WmsSource* source = &chosen;
   QStringList details;
-  details << (source->imageProjection() == TileImageProjection::WebMercator
-                  ? tr("Drawn from Web Mercator images (%1), reprojected.")
-                        .arg(source->crs)
-                  : tr("Drawn in %1.").arg(source->crs));
+  if (source->imageProjection() == TileImageProjection::WebMercator) {
+    details << tr("Drawn from Web Mercator images (%1), reprojected.")
+                   .arg(source->crs);
+  } else if (isReprojectedWmsCrs(source->crs)) {
+    // PROJ's name for it: "OSGB36 / British National Grid".
+    const std::optional<WmtsCrsInfo> info = wmtsCrsInfo(source->crs);
+    details << tr("Drawn from images in %1 (%2), reprojected.")
+                   .arg(info ? info->name : source->crs, source->crs);
+  } else {
+    details << tr("Drawn in %1.").arg(source->crs);
+  }
   if (!source->attribution.isEmpty()) {
     details << tr("Credit: %1").arg(source->attribution);
   }

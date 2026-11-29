@@ -816,13 +816,18 @@ bool TileRenderer::isBusy() const
 {
   // Detail held back while the camera moves: frames go on until it has
   // settled and the detail is asked for.
-  if (m_meshesPending || m_motion.isHolding() ||
+  // Or walking up from tiles with no image to a coarser one: frames go on
+  // until it is found (a failure can come back before this is asked).
+  if (m_meshesPending || m_motion.isHolding() || m_seekingCoarser ||
       (m_heightLoader && m_heightLoader->outstanding() > 0)) {
     return true;
   }
+  // A failure not yet acted on counts too: the next frame asks for a
+  // coarser tile in its place.
   return std::any_of(m_sources.begin(), m_sources.end(),
                      [](const std::unique_ptr<Source>& source) {
-                       return source->loader->outstanding() > 0;
+                       return source->loader->outstanding() > 0 ||
+                              source->loader->failedSinceRequests();
                      });
 }
 
@@ -994,9 +999,38 @@ bool TileRenderer::showsFinerThanStandIn(Source& source, TileKey key,
   for (; key.level > coarseLevel; key = key.parent()) {
     const std::unordered_map<TileKey, GpuImage, TileKeyHash>::iterator there =
         source.images.find(key);
-    if (there != source.images.end()) {
+    if (there != source.images.end() && there->second.texture) {
       there->second.lastUsedFrame = m_frame;
       return true;
+    }
+  }
+  return false;
+}
+
+bool TileRenderer::requestCoarserImage(
+    Source& source, TileKey key, std::unordered_set<TileKey, TileKeyHash>& seen,
+    std::vector<TileLoadRequest>& requests) const
+{
+  // @p key has no image (none there, or the server failed to give it):
+  // the nearest ancestor with one is drawn instead (bindImages()). Keep it,
+  // or ask for the next one up, past any that failed too, until one is
+  // found. A map, coarser, rather than nothing.
+  while (key.level > 0) {
+    key = key.parent();
+    const std::unordered_map<TileKey, GpuImage, TileKeyHash>::iterator there =
+        source.images.find(key);
+    if (there == source.images.end()) {
+      if (source.loader->hasFailed(key)) {
+        continue;
+      }
+      if (seen.insert(key).second) {
+        requests.push_back(TileLoadRequest{key, 0.0});
+      }
+      return true;
+    }
+    there->second.lastUsedFrame = m_frame;
+    if (there->second.texture) {
+      return false;
     }
   }
   return false;
@@ -1026,19 +1060,36 @@ void TileRenderer::requestSourceImages(Source& source,
           wanted = wanted.parent();
         }
       }
-      const std::unordered_map<TileKey, GpuImage, TileKeyHash>::iterator
-          present = source.images.find(wanted);
-      if (present != source.images.end()) {
-        // Wanted and here: keep it (a stand-in no tile is drawn with yet
-        // would otherwise be evicted, then asked for again).
-        present->second.lastUsedFrame = m_frame;
-      } else if (seen.insert(wanted).second) {
-        requests.push_back(TileLoadRequest{wanted, 0.0});
-      }
+      requestSourceImage(source, wanted, seen, requests);
     }
   }
   m_statistics.requested += static_cast<int32_t>(requests.size());
   source.loader->setRequests(requests);
+}
+
+void TileRenderer::requestSourceImage(
+    Source& source, TileKey wanted,
+    std::unordered_set<TileKey, TileKeyHash>& seen,
+    std::vector<TileLoadRequest>& requests)
+{
+  const std::unordered_map<TileKey, GpuImage, TileKeyHash>::iterator present =
+      source.images.find(wanted);
+  bool coarser = false;
+  if (present != source.images.end()) {
+    // Wanted and here: keep it (a stand-in no tile is drawn with yet
+    // would otherwise be evicted, then asked for again).
+    present->second.lastUsedFrame = m_frame;
+    coarser = !present->second.texture;
+  } else {
+    if (seen.insert(wanted).second) {
+      requests.push_back(TileLoadRequest{wanted, 0.0});
+    }
+    // Failed: asked for again later; meanwhile something coarser.
+    coarser = source.loader->hasFailed(wanted);
+  }
+  if (coarser && requestCoarserImage(source, wanted, seen, requests)) {
+    m_seekingCoarser = true;
+  }
 }
 
 void TileRenderer::requestImages(const Camera& camera)
@@ -1062,6 +1113,7 @@ void TileRenderer::requestImages(const Camera& camera)
   m_statistics.detailHeld = holdDetail;
   const std::unordered_map<const Source*, std::vector<bool>> needed =
       neededImages(drawn);
+  m_seekingCoarser = false;
   for (const std::unique_ptr<Source>& source : m_sources) {
     requestSourceImages(*source, drawn, needed.at(source.get()), holdDetail);
   }
@@ -1105,10 +1157,13 @@ void TileRenderer::bindImages()
         const std::unordered_map<TileKey, GpuImage, TileKeyHash>::iterator it =
             source.images.find(key);
         if (it != source.images.end()) {
-          // A tile known to have no image stays empty; no stand-in.
-          texture = it->second.texture.get();
           it->second.lastUsedFrame = m_frame;
-          break;
+          if (it->second.texture) {
+            texture = it->second.texture.get();
+            break;
+          }
+          // Known to have no image (past the server's deepest tiles, say):
+          // the nearest coarser image is drawn there, enlarged.
         }
         if (key.level == 0) {
           break;

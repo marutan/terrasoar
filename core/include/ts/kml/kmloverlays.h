@@ -31,6 +31,7 @@
 #include <mutex>
 #include <optional>
 
+#include <QColor>
 #include <QImage>
 #include <QJsonObject>
 #include <QPointF>
@@ -64,6 +65,29 @@ QJsonObject kmlOverlaySource(const QString& path, const QString& featurePath);
  */
 std::optional<QPointF> kmlOverlayImagePoint(const KmlLatLonBox& box,
                                             double lonDeg, double latDeg);
+
+/**
+ * Returns the place (x longitude, y latitude, degrees) of the point at
+ * fractions @p u from the left and @p v from the top of a GroundOverlay's
+ * picture placed by @p box: the inverse of kmlOverlayImagePoint().
+ * Longitudes run on continuously from the west edge (or the quad's first
+ * corner), past 180° if the picture crosses the antimeridian.
+ */
+QPointF kmlOverlayGroundPoint(const KmlLatLonBox& box, double u, double v);
+
+/**
+ * Returns @p image (as ARGB32) multiplied by @p tint, as KML colours a
+ * picture.
+ */
+QImage kmlTintedPicture(const QImage& image, const QColor& tint);
+
+/**
+ * Returns @p overlay's picture tinted by its colour, read from @p document's
+ * KMZ or next to its file; null for a picture on the web or one that can't
+ * be read.
+ */
+QImage kmlOverlayLocalPicture(const KmlDocument& document,
+                              const KmlFeature& overlay);
 
 /** Returns the latitude/longitude rectangle @p box covers (rotated too). */
 GeoRect kmlOverlayBounds(const KmlLatLonBox& box);
