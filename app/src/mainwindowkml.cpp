@@ -1088,7 +1088,9 @@ QString MainWindow::kmlNodeFor(const QString& file, QString path) const
     if (path.isEmpty()) {
       return QString();
     }
-    const qsizetype dot = path.lastIndexOf(QLatin1Char('.'));
+    // int in Qt 5, qsizetype in Qt 6; a path is short.
+    const int32_t dot =
+        static_cast<int32_t>(path.lastIndexOf(QLatin1Char('.')));
     path = dot < 0 ? QString() : path.left(dot);
   }
 }
