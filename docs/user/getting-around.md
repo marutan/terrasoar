@@ -56,7 +56,7 @@ keys that do the same.
 goes to the globe or map), and **View → Navigation Controls Corner** puts
 them in another corner. Terra Soar remembers both. With the keyboard, Tab
 from the view into the controls, then use the arrow keys and Enter. They
-grow with a larger system font, and are at least 9 mm across for fingers.
+grow with a larger system font, and are at least 6.3 mm across.
 With the system's high-contrast setting on, they are drawn opaque in the
 system's colours.
 

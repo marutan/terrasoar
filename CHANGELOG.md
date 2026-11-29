@@ -15,6 +15,13 @@ All notable changes to Terra Soar. The format follows
 
 ### Changed
 
+- The navigation controls over the globe and map are about 70% of their
+  former size (at least 6.3 mm across, growing with a larger font).
+- The navigation controls' turn arrows have heads that follow the line's
+  direction, and the pan arrows sit a little towards where they point.
+- In the 3D view an aircraft is drawn as if flying along its trail: its
+  nose follows its path up or down as well as its heading, its wings are
+  level, and a tilted view sees it in perspective.
 - A collection's tick box in the Layers panel now follows what is in it:
   ticking or unticking it switches everything inside on or off, and when
   some of it is on and some off it shows a dash, which turns it all on
@@ -25,6 +32,12 @@ All notable changes to Terra Soar. The format follows
 
 ### Fixed
 
+- Turning the view while tilted towards the horizon, a detailed area of
+  XYZ, WMTS or WMS imagery now and then went back to a blurrier picture
+  until it was downloaded again; the detail now stays. Vector layers
+  (shorelines, packs' maps, KML) keep their detail in the same way.
+- Switching a whole large KML file on or off in the Layers panel took
+  about 20 seconds for 90,000 places; it now takes about a second.
 - In the 3D view with terrain on, the graticule (and the globe's colour
   under transparent imagery) wasn't drawn: it now lies on the ground.
 - Opening a very large KML or KMZ file (tens of thousands of placemarks

@@ -1187,6 +1187,25 @@ void TileRenderer::evict()
   }
 }
 
+bool TileRenderer::meshReady(TileKey key, int32_t& builds)
+{
+  // Built now while the frame's budget lasts, and whatever the budget
+  // when its parent was split last frame (detail on the screen kept).
+  std::unordered_map<TileKey, std::unique_ptr<GpuMesh>, TileKeyHash>::iterator
+      it = m_meshes.find(key);
+  const bool keepsDetail = key.level > 0 && m_refined.wasRefined(key.parent());
+  if (it == m_meshes.end() && (builds > 0 || keepsDetail)) {
+    builds = std::max(builds - 1, 0);
+    uploadMesh(key);
+    it = m_meshes.find(key);
+  }
+  if (it == m_meshes.end()) {
+    return false;
+  }
+  it->second->lastUsedFrame = m_frame;
+  return true;
+}
+
 double TileRenderer::surfaceSagM() const
 {
   if (m_drawTiles.empty()) {
@@ -1236,22 +1255,20 @@ void TileRenderer::prepare(const Camera& camera)
   // frame's budget lasts (they are cheap): otherwise, zooming out, a tile
   // that comes into view without meshes for its children is drawn whole
   // instead of them, and the detail drops for a frame.
+  //
+  // A tile split last frame stays split a little below the error limit,
+  // and the meshes its children need are built whatever the budget: what
+  // is on the screen keeps its detail as the camera turns, instead of
+  // going back to a coarser image for a frame (and its detailed images,
+  // undrawn, being evicted and fetched again).
+  // Only while the view moves on from the last frame's (after a jump the
+  // selection starts afresh, so a view looks the same however reached).
+  m_refined.startFrame(camera);
   int32_t builds = m_settings.meshBuildsPerFrame;
-  const TileSelection selection =
-      m_selector.select(camera, [this, &builds](TileKey key) {
-        std::unordered_map<TileKey, std::unique_ptr<GpuMesh>,
-                           TileKeyHash>::iterator it = m_meshes.find(key);
-        if (it == m_meshes.end() && builds > 0) {
-          --builds;
-          uploadMesh(key);
-          it = m_meshes.find(key);
-        }
-        if (it == m_meshes.end()) {
-          return false;
-        }
-        it->second->lastUsedFrame = m_frame;
-        return true;
-      });
+  const std::function<bool(const TileKey&)> wasRefined = m_refined.callback();
+  const TileSelection selection = m_selector.select(
+      camera, [this, &builds](TileKey key) { return meshReady(key, builds); },
+      wasRefined);
   m_drawTiles.reserve(selection.render.size());
   const MapFrame frame = m_morph > 0.0 ? camera.mapFrame() : MapFrame();
   for (const TileKey& key : selection.render) {
@@ -1303,6 +1320,8 @@ void TileRenderer::prepare(const Camera& camera)
       m_drawTiles.push_back(tile);
     }
   }
+  // The tiles split this frame: the drawn tiles' ancestors.
+  m_refined.remember(selection.render);
   // Drawn meshes built with coarser heights than their own, once those
   // have arrived.
   std::vector<TileKey> rebuild;

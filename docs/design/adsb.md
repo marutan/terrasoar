@@ -191,13 +191,22 @@ to orange (climbing), full at 10 m/s.
 
 ## Drawing aircraft
 
-Aircraft are `GlobeMarker`s with `MarkerShape::Aircraft`: the instanced
-marker quad turned on the screen to the heading (the vertex shader
-projects a point a little along the heading's direction on the ground,
-given per instance; on the map, the direction between the placed point
-and one a kilometre on), and the fragment shader draws an aircraft from
-above (fuselage, swept wings, tailplane) with four samples a pixel and a
-dark rim. Size is in pixels, so aircraft stay visible at any range.
+Aircraft are `GlobeMarker`s with `MarkerShape::Aircraft`, and the
+fragment shader draws an aircraft from above (fuselage, swept wings,
+tailplane) with four samples a pixel and a dark rim. Size is in pixels,
+so aircraft stay visible at any range.
+
+- On the globe the marker's quad lies flat in 3D at the aircraft: its
+  nose along the path (the heading, and the climb `GlobeMarker::climbDeg`
+  from the vertical rate over the ground speed, within ±60°), its wings
+  level, scaled so it is as many pixels across as seen from above. The
+  view's perspective foreshortens it, so with the view tilted it flies
+  along its trail. Seen nearly edge on (its face within 30° of the line
+  of sight) it banks about its nose towards the eye, just enough to stay
+  readable. From straight above it is as before.
+- On the map (and during the morph) it is turned on the screen to the
+  heading: the direction between the placed point and one a kilometre on
+  along the ground.
 Labels are billboards without icons after the satellites'
 (`GlobeView::setAircraft()`), drop lines globe-only space lines.
 `GlobeView::markerAt()` counts the satellites' markers first, then the

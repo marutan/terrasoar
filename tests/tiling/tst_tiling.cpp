@@ -532,6 +532,88 @@ private slots:
     }
   }
 
+  void selectionKeepsDetailWhileTurning()
+  {
+    // Tilted towards the horizon and turning a degree a frame, a tile at
+    // the error limit went back to its own coarser image for a frame now
+    // and then (its detailed images undrawn, evicted and fetched again).
+    // Told what was split last time, the selector keeps it split until its
+    // error is below keepRefinedFraction of the limit; without, the same
+    // turn drops tiles still close to the limit.
+    const ts::TileSelector selector;
+    const double limit = selector.settings().maximumScreenSpaceErrorPx;
+    const double keep = selector.settings().keepRefinedFraction;
+    const std::function<int32_t(bool)> earlyDrops = [&](bool remember) {
+      ts::TileSelectionMemory memory;
+      std::unordered_set<ts::TileKey, ts::TileKeyHash> drawnBefore;
+      int32_t drops = 0;
+      for (int32_t degree = 0; degree < 360; ++degree) {
+        const ts::Camera camera = makeCamera(ts::CameraPose{
+            45.0, 10.0, 2.0e4, static_cast<double>(degree), 80.0});
+        memory.startFrame(camera);
+        const ts::TileSelection selection =
+            remember ? selector.select(camera, everythingRenderable,
+                                       memory.callback())
+                     : selector.select(camera, everythingRenderable);
+        memory.remember(selection.render);
+        std::unordered_set<ts::TileKey, ts::TileKeyHash> drawn;
+        for (const ts::TileKey& key : selection.render) {
+          drawn.insert(key);
+          // Drawn now, its children drawn last frame: dropped detail.
+          bool childrenBefore = false;
+          for (int32_t i = 0; i < 4; ++i) {
+            childrenBefore =
+                childrenBefore || drawnBefore.count(key.child(i)) != 0;
+          }
+          if (childrenBefore &&
+              selector.screenSpaceErrorPx(camera, key) > keep * limit * 1.01) {
+            ++drops;
+          }
+        }
+        drawnBefore = drawn;
+      }
+      return drops;
+    };
+    const int32_t forgetting = earlyDrops(false);
+    const int32_t remembering = earlyDrops(true);
+    qInfo("tiles dropping detail near the limit: %d without memory, %d with",
+          forgetting, remembering);
+    QVERIFY(forgetting > 5);
+    QCOMPARE(remembering, 0);
+  }
+
+  void selectionMemoryForgetsJumps()
+  {
+    // The memory holds the drawn tiles' ancestors; turning a little keeps
+    // it, a jump (another place, projection or window size) forgets it.
+    const ts::TileKey drawn = ts::TileKey{6, 20, 10};
+    ts::TileSelectionMemory memory;
+    const ts::CameraPose pose{45.0, 10.0, 2.0e4, 0.0, 80.0};
+    memory.startFrame(makeCamera(pose));
+    memory.remember({drawn});
+    QVERIFY(memory.wasRefined(drawn.parent()));
+    QVERIFY(memory.wasRefined(drawn.parent().parent().parent()));
+    QVERIFY(!memory.wasRefined(drawn));
+    QVERIFY(memory.callback()(drawn.parent()));
+    ts::CameraPose turned = pose;
+    turned.headingDeg = 1.0;
+    memory.startFrame(makeCamera(turned));
+    QVERIFY(memory.wasRefined(drawn.parent()));
+    ts::CameraPose elsewhere = pose;
+    elsewhere.targetLonDeg = 40.0;
+    memory.startFrame(makeCamera(elsewhere));
+    QVERIFY(!memory.wasRefined(drawn.parent()));
+    memory.remember({drawn});
+    ts::Camera map = makeCamera(elsewhere);
+    map.setMapProjection(ts::projectionById(QStringLiteral("robinson")));
+    memory.startFrame(map);
+    QVERIFY(!memory.wasRefined(drawn.parent()));
+    memory.remember({drawn});
+    map.setViewportSize(320, 200);
+    memory.startFrame(map);
+    QVERIFY(!memory.wasRefined(drawn.parent()));
+  }
+
   void expectedTileSets()
   {
     // Fixed cameras select these tile sets (regression).

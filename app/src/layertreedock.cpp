@@ -69,6 +69,9 @@ LayerTreeDock::LayerTreeDock(LayerTreeModel* model, QWidget* parent)
   m_view->setStyle(new DashCheckStyle(this));
   m_view->setModel(m_model);
   m_view->setHeaderHidden(true);
+  // Every row is one line: positions are worked out, not measured row by
+  // row (a file of 90,000 places switched took 20 seconds without it).
+  m_view->setUniformRowHeights(true);
   m_view->setDragDropMode(QAbstractItemView::InternalMove);
   m_view->setDefaultDropAction(Qt::MoveAction);
   m_view->setSelectionMode(QAbstractItemView::SingleSelection);

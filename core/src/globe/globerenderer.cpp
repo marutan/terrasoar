@@ -302,8 +302,43 @@ void main()
   }
   vec2 right = vec2(up.y, -up.x);
   vec2 offsetPx = corner * extentPx;
-  vec2 screenPx = right * offsetPx.x + up * offsetPx.y;
-  clip.xy += screenPx * 2.0 * viewport.zw * clip.w;
+  vec4 cornerClip = clip;
+  cornerClip.xy += (right * offsetPx.x + up * offsetPx.y) * 2.0 * viewport.zw
+                 * clip.w;
+  // An aircraft on the globe: flat in 3D at its point, nose along its path
+  // (its climb too), wings level, as many pixels across as above it, and
+  // seen in perspective, so a tilted view sees it flying along its trail.
+  // Seen nearly edge on it banks towards the eye, enough to stay readable.
+  if (heading.w > 0.5 && heading.w < 1.5 && morph.x <= 0.0
+      && dot(heading.xyz, heading.xyz) > 0.0) {
+    vec3 forward = normalize(heading.xyz);
+    vec3 skyward = normalize(positionHigh + positionLow);
+    vec3 wing = cross(forward, skyward);
+    if (dot(wing, wing) < 1e-8) {
+      wing = cross(forward, vec3(0.0, 0.0, 1.0));
+    }
+    wing = normalize(wing);
+    vec3 normal = cross(wing, forward);
+    vec3 toEye = normalize(-offset);
+    vec3 across = toEye - forward * dot(toEye, forward);
+    if (dot(across, across) > 1e-8) {
+      across = normalize(across);
+      const float least = 0.5;
+      float facing = dot(normal, across);
+      vec3 rest = normal - facing * across;
+      if (abs(facing) < least && dot(rest, rest) > 1e-8) {
+        normal = (facing < 0.0 ? -least : least) * across
+               + sqrt(1.0 - least * least) * normalize(rest);
+        wing = normalize(cross(forward, normal));
+      }
+    }
+    vec3 at = offset + (wing * offsetPx.x + forward * offsetPx.y) * metresPerPx;
+    vec4 placed = viewProjection * vec4(at, 1.0);
+    if (placed.w > 0.0) {
+      cornerClip = placed;
+    }
+  }
+  float centreW = clip.w;
   vOffsetPx = offsetPx;
   vRadiusPx = radius;
   vColor = color;
@@ -313,11 +348,11 @@ void main()
   // ground around the point can be nearer by up to a few times the disc's
   // size in metres (more at grazing angles). Bring the depth that much
   // nearer so the ground doesn't cut the disc.
-  vDepthW = max(clip.w - 4.0 * extent * metresPerPx, 0.5 * clip.w);
+  vDepthW = max(centreW - 4.0 * extent * metresPerPx, 0.5 * centreW);
   // The depth is written in the fragment shader; z = 0 keeps markers in
   // space beyond the far plane (satellites past the Earth's edge) from
   // being clipped. Those behind the Earth get the far depth and lose to it.
-  gl_Position = vec4(clip.xy, 0.0, clip.w);
+  gl_Position = vec4(cornerClip.xy, 0.0, cornerClip.w);
 }
 )";
 
@@ -1085,10 +1120,15 @@ std::optional<MarkerInstance> markerInstance(const GlobeMarker& marker,
   Vec3 heading{};
   const Geodetic geodetic =
       morphed || turned ? ecefToGeodetic(marker.positionEcef) : Geodetic();
+  Vec3 level{};
   if (turned) {
     const LocalFrame local = localFrame(geodetic.latDeg, geodetic.lonDeg);
     const double h = degToRad(marker.headingDeg);
-    heading = local.northEcef * std::cos(h) + local.eastEcef * std::sin(h);
+    level = local.northEcef * std::cos(h) + local.eastEcef * std::sin(h);
+    // On the globe an aircraft's nose follows its path up or down too.
+    const double climb =
+        marker.shape == MarkerShape::Aircraft ? degToRad(marker.climbDeg) : 0.0;
+    heading = level * std::cos(climb) + local.upEcef * std::sin(climb);
   }
   if (morphed) {
     if (!frame.projection->contains(geodetic.latDeg, geodetic.lonDeg)) {
@@ -1097,8 +1137,9 @@ std::optional<MarkerInstance> markerInstance(const GlobeMarker& marker,
     }
     position = placeOnMap(marker.positionEcef, geodetic, camera, frame);
     if (turned) {
-      // The heading as it is drawn: towards a point a kilometre on.
-      const Vec3 aheadEcef = marker.positionEcef + heading * 1000.0;
+      // The heading as it is drawn: towards a point a kilometre on (on
+      // the map, along the ground).
+      const Vec3 aheadEcef = marker.positionEcef + level * 1000.0;
       const Vec3 d =
           placeOnMap(aheadEcef, ecefToGeodetic(aheadEcef), camera, frame) -
           position;

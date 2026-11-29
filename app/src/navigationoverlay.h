@@ -250,7 +250,7 @@ private:
   OverlayCorner m_corner = OverlayCorner::TopRight;
   bool m_highContrast = false;
   bool m_active = false;
-  int32_t m_unitPx = 36;
+  int32_t m_unitPx = 25;
   std::vector<QWidget*> m_controls;
 };
 

@@ -134,27 +134,30 @@ void paintPlate(QPainter& painter, const QRectF& rect,
 QPainterPath symbolPath(Symbol symbol, double sizePx)
 {
   const double s = 0.22 * sizePx;
+  // The pan arrows sit a little towards where they point: centred on
+  // their box, a chevron's weight at its open end makes it look off.
+  const double lead = 0.2 * s;
   QPainterPath path;
   switch (symbol) {
   case Symbol::ArrowUp:
-    path.moveTo(-s, 0.5 * s);
-    path.lineTo(0.0, -0.5 * s);
-    path.lineTo(s, 0.5 * s);
+    path.moveTo(-s, 0.5 * s - lead);
+    path.lineTo(0.0, -0.5 * s - lead);
+    path.lineTo(s, 0.5 * s - lead);
     break;
   case Symbol::ArrowDown:
-    path.moveTo(-s, -0.5 * s);
-    path.lineTo(0.0, 0.5 * s);
-    path.lineTo(s, -0.5 * s);
+    path.moveTo(-s, -0.5 * s + lead);
+    path.lineTo(0.0, 0.5 * s + lead);
+    path.lineTo(s, -0.5 * s + lead);
     break;
   case Symbol::ArrowLeft:
-    path.moveTo(0.5 * s, -s);
-    path.lineTo(-0.5 * s, 0.0);
-    path.lineTo(0.5 * s, s);
+    path.moveTo(0.5 * s - lead, -s);
+    path.lineTo(-0.5 * s - lead, 0.0);
+    path.lineTo(0.5 * s - lead, s);
     break;
   case Symbol::ArrowRight:
-    path.moveTo(-0.5 * s, -s);
-    path.lineTo(0.5 * s, 0.0);
-    path.lineTo(-0.5 * s, s);
+    path.moveTo(-0.5 * s + lead, -s);
+    path.lineTo(0.5 * s + lead, 0.0);
+    path.lineTo(-0.5 * s + lead, s);
     break;
   case Symbol::Plus:
     path.moveTo(-s, 0.0);
@@ -168,16 +171,30 @@ QPainterPath symbolPath(Symbol symbol, double sizePx)
     break;
   case Symbol::TurnLeft:
   case Symbol::TurnRight: {
-    // Most of a circle, with an arrowhead at its end.
+    // Most of a circle, with an arrowhead at its end along the line: its
+    // barbs either side of the way the arc runs into it (from a point a
+    // little back along it, which reads truer on a curve than the tangent
+    // at the very end).
     const bool left = symbol == Symbol::TurnLeft;
+    const double startDeg = left ? 60.0 : 120.0;
+    const double sweepDeg = left ? 250.0 : -250.0;
     const QRectF circle(-s, -s, 2.0 * s, 2.0 * s);
-    path.arcMoveTo(circle, left ? 60.0 : 120.0);
-    path.arcTo(circle, left ? 60.0 : 120.0, left ? 250.0 : -250.0);
+    path.arcMoveTo(circle, startDeg);
+    path.arcTo(circle, startDeg, sweepDeg);
     const QPointF end = path.currentPosition();
-    const double side = left ? 1.0 : -1.0;
-    path.moveTo(end + QPointF(-0.55 * s * side, -0.15 * s));
-    path.lineTo(end);
-    path.lineTo(end + QPointF(0.05 * s * side, -0.6 * s));
+    const double backRad =
+        (startDeg + sweepDeg - (left ? 20.0 : -20.0)) * pi() / 180.0;
+    const QPointF back(s * std::cos(backRad), -s * std::sin(backRad));
+    const QPointF way = end - back;
+    const double wayRad = std::atan2(way.y(), way.x());
+    const double barbRad = 35.0 * pi() / 180.0;
+    const double barb = 0.6 * s;
+    for (const double sideRad :
+         {wayRad + pi() - barbRad, wayRad + pi() + barbRad}) {
+      path.moveTo(end +
+                  QPointF(barb * std::cos(sideRad), barb * std::sin(sideRad)));
+      path.lineTo(end);
+    }
     break;
   }
   case Symbol::TiltUp:
@@ -992,11 +1009,11 @@ std::vector<QWidget*> NavigationOverlay::controls() const
 
 void NavigationOverlay::relayout()
 {
-  // At least 9 mm a target (touch), and larger with a larger font.
+  // At least 6.3 mm a target, and larger with a larger font.
   const double mmPx = logicalDpiY() / 25.4;
   const int32_t fontPx = QFontMetrics(font()).height();
-  m_unitPx = std::max(static_cast<int32_t>(std::lround(9.0 * mmPx)),
-                      static_cast<int32_t>(std::lround(2.1 * fontPx)));
+  m_unitPx = std::max(static_cast<int32_t>(std::lround(6.3 * mmPx)),
+                      static_cast<int32_t>(std::lround(1.47 * fontPx)));
   const int32_t u = m_unitPx;
   const int32_t g = std::max(3, u / 6);
   const int32_t width = 4 * u + 2 * g;
