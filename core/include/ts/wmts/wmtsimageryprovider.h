@@ -39,6 +39,7 @@
 #include "ts/network/cachedtilefetcher.h"
 #include "ts/network/regiontilesource.h"
 #include "ts/providers/tileprovider.h"
+#include "ts/wmts/projectedtile.h"
 #include "ts/wmts/wmtssource.h"
 
 namespace ts
@@ -181,25 +182,12 @@ private:
     double scale = 1.0;
   };
 
-  /**
-   * For a projected CRS: the part of a quadtree tile inside the source's
-   * bounds, a grid of its points in the CRS, and their extent there.
-   */
-  struct ProjectedGrid {
-    /** Cells along each side of the grid. */
-    static constexpr int32_t cells = 16;
-    GeoRect clip;
-    /** (cells + 1)², row by row from the north-west; NaN where PROJ fails. */
-    std::vector<std::pair<double, double>> points;
-    GeoRect extent;
-  };
-
   Mosaic fetchMosaic(const WmtsTileWindow& window,
                      const std::atomic<bool>& cancelled) const;
-  std::optional<ProjectedGrid> projectedGrid(TileKey key) const;
+  std::optional<ProjectedTileGrid> projectedGrid(TileKey key) const;
   ImageLoadResult loadReprojected(TileKey key,
                                   const std::atomic<bool>& cancelled);
-  QImage resample(TileKey key, const ProjectedGrid& grid,
+  QImage resample(TileKey key, const ProjectedTileGrid& grid,
                   const WmtsTileWindow& window, const Mosaic& mosaic) const;
   std::unique_ptr<WmtsCrsTransform> takeTransform() const;
   void returnTransform(std::unique_ptr<WmtsCrsTransform> transform) const;

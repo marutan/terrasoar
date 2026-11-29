@@ -208,6 +208,62 @@ std::optional<QPointF> kmlOverlayImagePoint(const KmlLatLonBox& box,
   return QPointF(u, v);
 }
 
+// Across, then down, as kmlOverlayImagePoint() gives them.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+QPointF kmlOverlayGroundPoint(const KmlLatLonBox& box, double u, double v)
+{
+  if (box.quad.size() == 4) {
+    // Bilinear between the corners, t up from the lower edge.
+    const std::array<QPointF, 4> q = quadCorners(box);
+    const double s = u;
+    const double t = 1.0 - v;
+    return q[0] * ((1.0 - s) * (1.0 - t)) + q[1] * (s * (1.0 - t)) +
+           q[2] * (s * t) + q[3] * ((1.0 - s) * t);
+  }
+  double east = box.east;
+  if (east <= box.west) {
+    east += 360.0;
+  }
+  const double cx = (box.west + east) / 2.0;
+  const double cy = (box.north + box.south) / 2.0;
+  const double x = (u - 0.5) * (east - box.west);
+  const double y = (0.5 - v) * (box.north - box.south);
+  // Turned by the picture's (anticlockwise) rotation.
+  const double a = box.rotationDeg * degToRad;
+  return QPointF(cx + x * std::cos(a) - y * std::sin(a),
+                 cy + x * std::sin(a) + y * std::cos(a));
+}
+
+QImage kmlTintedPicture(const QImage& image, const QColor& tint)
+{
+  QImage tinted = image.convertToFormat(QImage::Format_ARGB32);
+  if (tint == QColor(255, 255, 255)) {
+    return tinted;
+  }
+  for (int32_t y = 0; y < tinted.height(); ++y) {
+    QRgb* row = reinterpret_cast<QRgb*>(tinted.scanLine(y));
+    for (int32_t x = 0; x < tinted.width(); ++x) {
+      const QRgb p = row[x];
+      row[x] =
+          qRgba(qRed(p) * tint.red() / 255, qGreen(p) * tint.green() / 255,
+                qBlue(p) * tint.blue() / 255, qAlpha(p) * tint.alpha() / 255);
+    }
+  }
+  return tinted;
+}
+
+QImage kmlOverlayLocalPicture(const KmlDocument& document,
+                              const KmlFeature& overlay)
+{
+  const QString where = resolveKmlHref(document, overlay.iconHref);
+  if (where.isEmpty() || where.startsWith(QLatin1String("http://")) ||
+      where.startsWith(QLatin1String("https://"))) {
+    return QImage();
+  }
+  const QImage image = QImage::fromData(readKmlLocalFile(where));
+  return image.isNull() ? QImage() : kmlTintedPicture(image, overlay.color);
+}
+
 GeoRect kmlOverlayBounds(const KmlLatLonBox& box)
 {
   std::vector<QPointF> corners;
@@ -319,19 +375,7 @@ bool KmlGroundOverlayProvider::picture(const std::atomic<bool>& cancelled)
     image = QImage::fromData(readKmlLocalFile(where));
   }
   // Tinted once: KML multiplies the picture by the colour.
-  image = image.convertToFormat(QImage::Format_ARGB32);
-  const QColor tint = m_overlay->color;
-  if (tint != QColor(255, 255, 255)) {
-    for (int32_t y = 0; y < image.height(); ++y) {
-      QRgb* row = reinterpret_cast<QRgb*>(image.scanLine(y));
-      for (int32_t x = 0; x < image.width(); ++x) {
-        const QRgb p = row[x];
-        row[x] =
-            qRgba(qRed(p) * tint.red() / 255, qGreen(p) * tint.green() / 255,
-                  qBlue(p) * tint.blue() / 255, qAlpha(p) * tint.alpha() / 255);
-      }
-    }
-  }
+  image = kmlTintedPicture(image, m_overlay->color);
   const std::lock_guard<std::mutex> lock(m_mutex);
   m_image = image;
   m_read = true;

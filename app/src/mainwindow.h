@@ -38,9 +38,11 @@
 #include <vector>
 
 #include <QDateTime>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMainWindow>
+#include <QPoint>
 #include <QPointer>
 #include <QString>
 
@@ -205,6 +207,19 @@ public:
 
   /** Returns the path of the selected feature; nothing if none. */
   std::optional<QString> selectedKmlFeature() const;
+
+  /**
+   * Makes layer tree entry @p nodeId the current one, its collections
+   * opened and the tree scrolled to show it.
+   */
+  void showLayerNode(const QString& nodeId);
+
+  /**
+   * Returns the menu for a right click on the map at @p point (scale
+   * @p degreesPerPixel): for the KML element there, its entry made current
+   * in the layer tree, with Properties. Null if no KML element is there.
+   */
+  std::unique_ptr<QMenu> kmlMapMenu(LonLat point, double degreesPerPixel);
 
   /** Adds a placemark at @p at to the active document (as drawing does). */
   bool addKmlPlacemark(LonLat at);
@@ -620,10 +635,24 @@ private:
   QString kmlTargetFolder(const QString& key) const;
   bool addKmlFeatureToActive(const QString& description, KmlFeature feature);
   bool kmlClicked(LonLat point, double degreesPerPixel);
+  /** A KML element drawn on the map (kmlItemAt()). */
+  struct KmlHit {
+    /** Its document's path (or key, being edited). */
+    QString file;
+    /** Its path in the document. */
+    QString path;
+    /** Its layer tree entry, or its nearest ancestor's; empty if none. */
+    QString nodeId;
+  };
+  std::optional<KmlHit> kmlItemAt(LonLat point, double degreesPerPixel);
+  QString kmlNodeFor(const QString& file, QString path) const;
+  void kmlRightClicked(LonLat point, double degreesPerPixel, QPoint globalPx);
   void startKmlDrawing(int32_t kind);
   void kmlLineDrawn(const std::vector<LonLat>& points);
   void kmlRegionDrawn(const RegionGeometry& region);
+  void kmlHandleDragged(int32_t index, LonLat to);
   void kmlHandleMoved(int32_t index, LonLat to);
+  void endKmlDragPreview();
   void kmlHandleDeleted(int32_t index);
   void showKmlHandles();
   void showKmlProperties();
@@ -853,6 +882,13 @@ private:
   std::optional<std::pair<QString, QString>> m_kmlSelection;
   /** The handles shown for it. */
   std::vector<KmlHandle> m_kmlHandles;
+  /**
+   * While a ground overlay's corner is dragged: it (document key, path),
+   * not drawn by its layer but previewed by the view.
+   */
+  std::optional<std::pair<QString, QString>> m_kmlDragOverlay;
+  /** Its picture for the preview (null: the outline only). */
+  QImage m_kmlDragPicture;
   /** What is being drawn for KML (KmlDrawing in mainwindowkml.cpp). */
   int32_t m_kmlDrawing = 0;
   /** The picture of the ground overlay being drawn. */

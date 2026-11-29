@@ -91,7 +91,10 @@ layer catches up and the icon goes.
 
 If a server answers with an error (for example because a layer was
 withdrawn), the layer gets an **error icon** with the server's message,
-and the message also appears in the status bar.
+and the message also appears in the status bar. Where a less detailed
+picture of the same place has already come (a server with nothing past
+some zoom level, say), Terra Soar shows that one enlarged instead and
+doesn't flag the layer.
 
 The saved tiles are in your cache folder: on Linux
 `~/.cache/Terra Soar/terrasoar/wms`, on Windows
@@ -108,9 +111,12 @@ offline region: see [Using Terra Soar offline](offline-use.md).
   longitude (EPSG:4326 or CRS:84). If a server only draws Web Mercator
   (EPSG:3857, the system of web maps), Terra Soar asks for that and
   reshapes the images to fit; the dialog says so. Such layers have no
-  data within about 5° of the poles, which Web Mercator can't show. Layers
-  only available in other systems (national grids, UTM) can't be added
-  yet.
+  data within about 5° of the poles, which Web Mercator can't show. A
+  layer offered only in another system with an EPSG code, such as the
+  British National Grid (EPSG:27700), UTM or LAEA Europe, is asked for in
+  that system and reshaped to fit; the dialog names the system. Such a
+  layer is drawn only over the area its system is made for (Great Britain
+  for the British National Grid).
 - **Old servers.** Terra Soar speaks WMS 1.3.0 and 1.1.1 and asks for
   1.3.0 first; if a server refuses, it asks again in 1.1.1.
 - **Several layers of one server.** Add them one at a time; each gets its

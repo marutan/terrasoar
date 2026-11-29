@@ -44,6 +44,7 @@
 #include <QStyleHints>
 #include <QSurfaceFormat>
 #include <QTimer>
+#include <QTransform>
 #include <QWheelEvent>
 
 #include "ts/camera/scalebar.h"
@@ -790,6 +791,7 @@ void GlobeView::paintGL()
   m_cpuFrameStats.addFrame(nowS() - startS);
   ++m_framesRendered;
 
+  drawGroundOverlayPreview();
   drawRaisedShapes();
   drawBillboards();
   drawEditHandles();
@@ -863,7 +865,8 @@ void GlobeView::mousePressEvent(QMouseEvent* event)
     return;
   }
   if (handle >= 0 && event->button() == Qt::RightButton &&
-      !m_editHandles[static_cast<std::size_t>(handle)].middle) {
+      !m_editHandles[static_cast<std::size_t>(handle)].middle &&
+      !m_editHandles[static_cast<std::size_t>(handle)].centre) {
     emit handleDeleteRequested(handle);
     event->accept();
     return;
@@ -890,6 +893,9 @@ void GlobeView::mousePressEvent(QMouseEvent* event)
                        (event->modifiers() & Qt::ControlModifier) != 0);
   if (rotate) {
     m_controller.beginRotate(position);
+    if (event->button() == Qt::RightButton) {
+      m_rightPressPx = position;
+    }
   } else if (event->button() == Qt::LeftButton) {
     m_controller.beginPan(position, nowS());
     m_clickPressPx = position;
@@ -907,6 +913,7 @@ void GlobeView::mouseMoveEvent(QMouseEvent* event)
     if (point) {
       m_editHandles[static_cast<std::size_t>(m_dragHandle)].at = *point;
       update();
+      emit handleDragged(m_dragHandle, *point);
     }
     event->accept();
     return;
@@ -914,6 +921,10 @@ void GlobeView::mouseMoveEvent(QMouseEvent* event)
   if (m_clickPressPx &&
       QLineF(*m_clickPressPx, m_pointerPx).length() > clickSlopPx) {
     m_clickPressPx.reset(); // a drag, not a click
+  }
+  if (m_rightPressPx &&
+      QLineF(*m_rightPressPx, m_pointerPx).length() > clickSlopPx) {
+    m_rightPressPx.reset(); // turning the view
   }
   if (m_drawing != RegionDrawing::None && !m_drawnPoints.empty()) {
     update(); // the rubber band follows the pointer
@@ -967,6 +978,15 @@ void GlobeView::mouseReleaseEvent(QMouseEvent* event)
   if (m_controller.isDragging() && event->buttons() == Qt::NoButton) {
     m_controller.endDrag(nowS());
     requestFrame();
+  }
+  if (m_rightPressPx && event->button() == Qt::RightButton) {
+    const QPointF pressed = *m_rightPressPx;
+    m_rightPressPx.reset();
+    const std::optional<LonLat> point = pickLonLat(pressed);
+    if (point) {
+      emit pointRightClicked(*point, degreesPerPixelAt(pressed, *point),
+                             mapToGlobal(pressed.toPoint()));
+    }
   }
   if (m_clickPressPx && event->button() == Qt::LeftButton) {
     // A click: reported once a double click can no longer follow.
@@ -1035,20 +1055,23 @@ void GlobeView::reportClick()
   if (!point) {
     return;
   }
+  emit pointClicked(*point, degreesPerPixelAt(m_clickPx, *point));
+}
+
+double GlobeView::degreesPerPixelAt(QPointF positionPx, LonLat point)
+{
   // The view's scale there: a pixel to the side (or above, at the edge of
   // the globe), in degrees of longitude.
-  double degreesPerPixel = 0.0;
   for (const QPointF offset : {QPointF(1.0, 0.0), QPointF(-1.0, 0.0),
                                QPointF(0.0, 1.0), QPointF(0.0, -1.0)}) {
-    const std::optional<LonLat> next = pickLonLat(m_clickPx + offset);
+    const std::optional<LonLat> next = pickLonLat(positionPx + offset);
     if (next) {
-      const double dLon = std::abs(shortLonDelta(next->lonDeg - point->lonDeg));
-      const double dLat = std::abs(next->latDeg - point->latDeg);
-      degreesPerPixel = std::max(dLon, dLat);
-      break;
+      const double dLon = std::abs(shortLonDelta(next->lonDeg - point.lonDeg));
+      const double dLat = std::abs(next->latDeg - point.latDeg);
+      return std::max(dLon, dLat);
     }
   }
-  emit pointClicked(*point, degreesPerPixel);
+  return 0.0;
 }
 
 void GlobeView::mouseDoubleClickEvent(QMouseEvent* event)
@@ -1397,7 +1420,144 @@ void GlobeView::dragHandle(int32_t index, LonLat to)
     return;
   }
   m_editHandles[static_cast<std::size_t>(index)].at = to;
+  emit handleDragged(index, to);
   emit handleMoved(index, to);
+}
+
+void GlobeView::moveEditHandles(const std::vector<LonLat>& positions)
+{
+  if (positions.size() != m_editHandles.size()) {
+    return;
+  }
+  for (std::size_t i = 0; i < positions.size(); ++i) {
+    m_editHandles[i].at = positions[i];
+  }
+  update();
+}
+
+void GlobeView::setGroundOverlayPreview(QImage image, const KmlLatLonBox& box)
+{
+  m_overlayPreview = OverlayPreview{std::move(image), box};
+  update();
+}
+
+void GlobeView::clearGroundOverlayPreview()
+{
+  if (m_overlayPreview) {
+    m_overlayPreview.reset();
+    update();
+  }
+}
+
+namespace
+{
+
+/** Cells across and down a ground overlay preview. */
+constexpr int32_t previewCells = 16;
+
+/** A preview's grid of screen points (previewCells + 1 each way). */
+using PreviewGrid = std::vector<std::optional<QPointF>>;
+
+std::optional<QPointF> gridAt(const PreviewGrid& grid, int32_t i, int32_t j)
+{
+  return grid[static_cast<std::size_t>(j) *
+                  static_cast<std::size_t>(previewCells + 1) +
+              static_cast<std::size_t>(i)];
+}
+
+/** The picture in cells, each stretched between its corners on screen. */
+void drawPreviewImage(QPainter& painter, const QImage& image,
+                      const PreviewGrid& grid)
+{
+  painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+  const double cellW = static_cast<double>(image.width()) / previewCells;
+  const double cellH = static_cast<double>(image.height()) / previewCells;
+  for (int32_t j = 0; j < previewCells; ++j) {
+    for (int32_t i = 0; i < previewCells; ++i) {
+      const std::array<std::optional<QPointF>, 4> corners{
+          gridAt(grid, i, j), gridAt(grid, i + 1, j),
+          gridAt(grid, i + 1, j + 1), gridAt(grid, i, j + 1)};
+      QPolygonF to;
+      for (const std::optional<QPointF>& corner : corners) {
+        if (corner) {
+          to << *corner;
+        }
+      }
+      const QRectF source(i * cellW, j * cellH, cellW, cellH);
+      QPolygonF from;
+      from << source.topLeft() << source.topRight() << source.bottomRight()
+           << source.bottomLeft();
+      QTransform transform;
+      // A cell over the horizon or folded flat isn't drawn.
+      if (to.size() == 4 && QTransform::quadToQuad(from, to, transform)) {
+        painter.setTransform(transform);
+        painter.drawImage(source, image, source);
+      }
+    }
+  }
+  painter.resetTransform();
+}
+
+/** The preview's outline, where it is in front. */
+void drawPreviewOutline(QPainter& painter, const PreviewGrid& grid)
+{
+  // Round the edge of the grid: along the top, down, back, up.
+  std::vector<std::pair<int32_t, int32_t>> edge;
+  for (int32_t i = 0; i <= previewCells; ++i) {
+    edge.emplace_back(i, 0);
+  }
+  for (int32_t j = 1; j <= previewCells; ++j) {
+    edge.emplace_back(previewCells, j);
+  }
+  for (int32_t i = previewCells - 1; i >= 0; --i) {
+    edge.emplace_back(i, previewCells);
+  }
+  for (int32_t j = previewCells - 1; j >= 0; --j) {
+    edge.emplace_back(0, j);
+  }
+  QPainterPath outline;
+  bool drawing = false;
+  for (const std::pair<int32_t, int32_t>& at : edge) {
+    const std::optional<QPointF> point = gridAt(grid, at.first, at.second);
+    if (!point) {
+      drawing = false;
+    } else if (drawing) {
+      outline.lineTo(*point);
+    } else {
+      outline.moveTo(*point);
+      drawing = true;
+    }
+  }
+  painter.setRenderHint(QPainter::Antialiasing, true);
+  painter.setPen(QPen(QColor(255, 255, 255, 200), 1.5, Qt::DashLine));
+  painter.setBrush(Qt::NoBrush);
+  painter.drawPath(outline);
+}
+
+} // namespace
+
+void GlobeView::drawGroundOverlayPreview()
+{
+  if (!m_overlayPreview) {
+    return;
+  }
+  // Close to the picture's warp on the ground, even on the curved globe.
+  PreviewGrid grid;
+  grid.reserve(static_cast<std::size_t>(previewCells + 1) *
+               static_cast<std::size_t>(previewCells + 1));
+  for (int32_t j = 0; j <= previewCells; ++j) {
+    for (int32_t i = 0; i <= previewCells; ++i) {
+      const QPointF place = kmlOverlayGroundPoint(
+          m_overlayPreview->box, static_cast<double>(i) / previewCells,
+          static_cast<double>(j) / previewCells);
+      grid.push_back(groundOnScreen(LonLat{place.x(), place.y()}));
+    }
+  }
+  QPainter painter(this);
+  if (!m_overlayPreview->image.isNull()) {
+    drawPreviewImage(painter, m_overlayPreview->image, grid);
+  }
+  drawPreviewOutline(painter, grid);
 }
 
 std::optional<QPointF> GlobeView::groundOnScreen(LonLat point)
@@ -1458,6 +1618,18 @@ void GlobeView::drawEditHandles()
       painter.setPen(QPen(QColor(0, 0, 0, 160), 1.0));
       painter.setBrush(QColor(255, 255, 255, 140));
       painter.drawEllipse(*at, 3.5, 3.5);
+    } else if (handle.centre) {
+      // A cross: white on a black outline, seen on any picture.
+      constexpr double armPx = 7.0;
+      const QLineF across(at->x() - armPx, at->y(), at->x() + armPx, at->y());
+      const QLineF down(at->x(), at->y() - armPx, at->x(), at->y() + armPx);
+      painter.setPen(QPen(QColor(0, 0, 0), 4.0, Qt::SolidLine, Qt::SquareCap));
+      painter.drawLine(across);
+      painter.drawLine(down);
+      painter.setPen(
+          QPen(QColor(255, 255, 255), 2.0, Qt::SolidLine, Qt::SquareCap));
+      painter.drawLine(across);
+      painter.drawLine(down);
     } else {
       painter.setPen(QPen(QColor(0, 0, 0), 1.5));
       painter.setBrush(QColor(255, 255, 255));

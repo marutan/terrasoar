@@ -7,6 +7,38 @@ All notable changes to Terra Soar. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- WMS layers offered only in another coordinate system with an EPSG code,
+  such as the British National Grid (EPSG:27700), UTM or LAEA Europe, can
+  now be added: Terra Soar asks for images in that system and reshapes
+  them to fit, over the area the system is made for. Servers that also
+  offer latitude and longitude or Web Mercator are asked for those, as
+  before.
+- A KML ground overlay being edited has a cross in its middle: dragging it
+  moves the whole picture without changing its size.
+- Right-clicking a KML element on the globe or map opens a menu with its
+  Properties….
+
+### Changed
+
+- Dragging a corner of a KML ground overlay now moves the two corners
+  beside it as you go, and the picture stretches to the new shape while
+  you drag, so you can see the result before letting go.
+- Clicking a KML element on the globe or map (left or right) selects its
+  entry in the Layers panel, opening its folders and scrolling to it.
+
+### Fixed
+
+- Zoomed in past the deepest tiles a web map server has, or where it
+  answers with errors, Terra Soar now shows the most detailed tiles it
+  could get, enlarged, instead of nothing, whatever deepest level the
+  layer's settings give. This covers "not found", other error codes,
+  answers that aren't images and network failures; failed tiles are still
+  asked for again later. Such errors no longer put an error icon on the
+  layer when a less detailed picture of the place is shown instead; an
+  error with nothing to show still does.
+
 ## [0.0.6] – 2026-11-29
 
 ### Added

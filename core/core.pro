@@ -167,6 +167,7 @@ HEADERS += \
     include/ts/wfs/wfsfeatureprovider.h \
     include/ts/wfs/wfssource.h \
     include/ts/wmts/wmtscapabilities.h \
+    include/ts/wmts/projectedtile.h \
     include/ts/wmts/wmtscrs.h \
     include/ts/wmts/wmtsimageryprovider.h \
     include/ts/wmts/wmtssource.h \
@@ -305,6 +306,7 @@ SOURCES += \
     src/wfs/wfsfeatureprovider.cpp \
     src/wfs/wfssource.cpp \
     src/wmts/wmtscapabilities.cpp \
+    src/wmts/projectedtile.cpp \
     src/wmts/wmtscrs.cpp \
     src/wmts/wmtsimageryprovider.cpp \
     src/wmts/wmtssource.cpp \

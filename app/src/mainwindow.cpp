@@ -1659,10 +1659,29 @@ void MainWindow::applyImageryDraws(const LayerStack& stack, QStringList* errors)
     sources.append(entry.definition.source);
   }
   m_drawnImagery = sources;
-  if (m_globeView) {
+  if (!m_globeView) {
+    return;
+  }
+  if (!m_kmlDragOverlay) {
     m_globeView->setImageryDraws(
         imageryDrawsForStack(stack, *m_registry, errors));
+    return;
   }
+  // A ground overlay being reshaped: the view previews it instead.
+  LayerStack shown = stack;
+  for (ImageryStackEntry& entry : shown.imagery) {
+    const QJsonObject& source = entry.definition.source;
+    if (source.value(QStringLiteral("kind")).toString() ==
+            QLatin1String("kmloverlay") &&
+        source.value(QStringLiteral("path")).toString() ==
+            m_kmlDragOverlay->first &&
+        source.value(QStringLiteral("feature")).toString() ==
+            m_kmlDragOverlay->second) {
+      entry.alpha = 0.0;
+    }
+  }
+  m_globeView->setImageryDraws(
+      imageryDrawsForStack(shown, *m_registry, errors));
 }
 
 void MainWindow::clockMoved()

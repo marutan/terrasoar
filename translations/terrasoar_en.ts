@@ -478,6 +478,10 @@
             <source>Add Web Map Service (WMS) Layer</source>
             <translation>Add Web Map Service (WMS) Layer</translation>
         </message>
+        <message>
+            <source>Drawn from images in %1 (%2), reprojected.</source>
+            <translation>Drawn from images in %1 (%2), reprojected.</translation>
+        </message>
     </context>
     <context>
         <name>ts::AddWmtsDialog</name>
@@ -3774,6 +3778,10 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <source>Properties…</source>
             <translation>Properties…</translation>
         </message>
+        <message>
+            <source>Move Overlay</source>
+            <translation>Move Overlay</translation>
+        </message>
     </context>
     <context>
         <name>ts::NavigationOverlay</name>
@@ -5955,12 +5963,12 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <translation>"%1" can only be drawn whole, at a fixed size, which doesn't work as tiles.</translation>
         </message>
         <message>
-            <source>The server can't draw this in a coordinate system Terra Soar can use (EPSG:4326, CRS:84 or Web Mercator).</source>
-            <translation>The server can't draw this in a coordinate system Terra Soar can use (EPSG:4326, CRS:84 or Web Mercator).</translation>
-        </message>
-        <message>
             <source>The server offers no image format Terra Soar can show (PNG, JPEG or GIF).</source>
             <translation>The server offers no image format Terra Soar can show (PNG, JPEG or GIF).</translation>
+        </message>
+        <message>
+            <source>The server can't draw this in a coordinate system Terra Soar can use (EPSG:4326, CRS:84, Web Mercator, or another EPSG system such as the British National Grid, EPSG:27700).</source>
+            <translation>The server can't draw this in a coordinate system Terra Soar can use (EPSG:4326, CRS:84, Web Mercator, or another EPSG system such as the British National Grid, EPSG:27700).</translation>
         </message>
     </context>
     <context>

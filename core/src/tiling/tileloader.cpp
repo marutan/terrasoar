@@ -99,6 +99,7 @@ void TileLoader::setRequests(const std::vector<TileLoadRequest>& requests)
         std::chrono::steady_clock::now();
     std::unordered_set<TileKey, TileKeyHash> wanted;
     m_queue.clear();
+    m_failedSinceRequests.store(false);
     for (const TileLoadRequest& request : requests) {
       if (!wanted.insert(request.key).second) {
         continue;
@@ -146,6 +147,12 @@ int32_t TileLoader::outstanding() const
                               m_done.size());
 }
 
+bool TileLoader::hasFailed(TileKey key) const
+{
+  const std::lock_guard<std::mutex> lock(m_mutex);
+  return m_failed.count(key) != 0;
+}
+
 void TileLoader::retryFailed()
 {
   const std::lock_guard<std::mutex> lock(m_mutex);
@@ -170,6 +177,7 @@ void TileLoader::work()
     }
 
     std::optional<LoadedTile> tile = load(key, *cancelled);
+    const bool loaded = tile.has_value();
 
     std::function<void()> callback;
     {
@@ -179,18 +187,22 @@ void TileLoader::work()
         ++m_cancelledCount;
         continue;
       }
-      if (!tile) {
-        // Failed: try again later if it is still wanted then.
+      callback = m_callback;
+      if (loaded) {
+        m_doneKeys.insert(key);
+        m_done.push_back(std::move(*tile));
+      } else {
+        // Failed: try again later if it is still wanted then. Told like a
+        // tile, so the renderer asks for something coarser meanwhile.
         m_failed[key] =
             std::chrono::steady_clock::now() + m_settings.failureRetryDelay;
         ++m_failedCount;
-        continue;
+        m_failedSinceRequests.store(true);
       }
-      m_doneKeys.insert(key);
-      m_done.push_back(std::move(*tile));
-      callback = m_callback;
     }
-    ++m_loadedCount;
+    if (loaded) {
+      ++m_loadedCount;
+    }
     if (callback) {
       callback();
     }

@@ -90,7 +90,8 @@ QString kmlMoveFeature(KmlDocument& document, const QString& path,
 
 /**
  * A point of a placemark's geometry that can be dragged: a vertex, or the
- * middle of an edge (dragging it adds a vertex there).
+ * middle of an edge (dragging it adds a vertex there). A ground overlay's
+ * are its corners and its centre (dragging it moves the whole overlay).
  */
 struct KmlHandle {
   /**
@@ -103,6 +104,8 @@ struct KmlHandle {
   int32_t index = 0;
   /** True for the middle of an edge. */
   bool middle = false;
+  /** True for a ground overlay's centre (index 4). */
+  bool centre = false;
   /** Where it is. */
   double lonDeg = 0.0;
   /** As lonDeg. */
@@ -115,7 +118,9 @@ std::vector<KmlHandle> kmlHandles(const KmlFeature& placemark);
 /**
  * Moves vertex @p index of @p ring of @p placemark to @p lonDeg,
  * @p latDeg, keeping its height (a closed ring's first and last together).
- * Returns false if there is no such vertex.
+ * A ground overlay's corners are vertices 0–3 of ring 0; moving its centre
+ * (4) moves the whole overlay, its size kept. Returns false if there is no
+ * such vertex.
  */
 bool kmlMoveVertex(KmlFeature& placemark, int32_t ring, int32_t index,
                    double lonDeg, double latDeg);

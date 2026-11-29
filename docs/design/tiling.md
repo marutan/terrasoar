@@ -193,6 +193,22 @@ requests, coarse first, a stand-in four levels above every drawn tile and
 then the drawn tiles themselves. Layers are blended in the tile fragment
 shader, up to 8 per draw; see [layer-model.md](layer-model.md).
 
+A tile the source has no image for counts as missing, not as empty,
+whether the source has none there (`ImageLoadResult::Outcome::NoData`: a
+server with no tiles past some level answering 404, or a place outside
+its data) or failed to give it (`Failed`: any other error status, a
+response that isn't an image, the network). The nearest ancestor with an
+image is drawn there, enlarged, whatever maximum level the layer claims:
+a map, coarser, rather than nothing. If that ancestor isn't loaded (after
+zooming in fast, or evicted), the source asks for the next one up, a
+level a time, past any that failed too, until one with an image is found
+(`requestCoarserImage()`); a failed tile is asked for again after
+`failureRetryDelay` as before. A failure wakes the view like a loaded
+tile, and the renderer stays busy until it has acted on it
+(`TileLoader::failedSinceRequests()`), so the walk doesn't stall when the
+server answers before the frame ends. Outside a source's data the
+ancestors have nothing there either, so it stays empty.
+
 Within each of those two passes, and for terrain heights and vector
 tiles too, tiles are fetched from the middle of the view outwards
 (`TileSelector::orderFromViewCentre()`): by the angle, seen from the eye,

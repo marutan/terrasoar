@@ -34,6 +34,7 @@
 
 #include "ts/network/networkclient.h"
 #include "ts/wms/wmssource.h"
+#include "ts/wmts/projectedtile.h"
 #include "ts/wmts/wmtscrs.h"
 
 namespace ts
@@ -98,51 +99,6 @@ QString hostOf(const WmtsSource& source)
     return QUrl(source.urlTemplate).host();
   }
   return source.url.host();
-}
-
-/** Returns pixel (@p x, @p y) of @p image, transparent outside it. */
-QRgb pixelAt(const QImage& image, int32_t x, int32_t y, int32_t width,
-             int32_t height)
-{
-  if (x < 0 || y < 0 || x >= width || y >= height) {
-    return 0;
-  }
-  return reinterpret_cast<const QRgb*>(image.constScanLine(y))[x];
-}
-
-/**
- * Returns @p image's colour at (@p x, @p y) in pixel coordinates (pixel
- * centres at whole numbers), bilinear between the four pixels around it;
- * transparent outside. @p image is premultiplied ARGB32.
- */
-QRgb sampleBilinear(const QImage& image, double x, double y, int32_t width,
-                    int32_t height)
-{
-  if (!(x > -1.0) || !(y > -1.0) || !(x < width) || !(y < height)) {
-    return 0;
-  }
-  const int32_t x0 = static_cast<int32_t>(std::floor(x));
-  const int32_t y0 = static_cast<int32_t>(std::floor(y));
-  const double fx = x - x0;
-  const double fy = y - y0;
-  const std::array<QRgb, 4> corners = {
-      pixelAt(image, x0, y0, width, height),
-      pixelAt(image, x0 + 1, y0, width, height),
-      pixelAt(image, x0, y0 + 1, width, height),
-      pixelAt(image, x0 + 1, y0 + 1, width, height)};
-  const std::array<double, 4> weights = {(1 - fx) * (1 - fy), fx * (1 - fy),
-                                         (1 - fx) * fy, fx * fy};
-  std::array<double, 4> channels = {0.0, 0.0, 0.0, 0.0};
-  for (std::size_t k = 0; k < 4; ++k) {
-    channels[0] += weights.at(k) * qAlpha(corners.at(k));
-    channels[1] += weights.at(k) * qRed(corners.at(k));
-    channels[2] += weights.at(k) * qGreen(corners.at(k));
-    channels[3] += weights.at(k) * qBlue(corners.at(k));
-  }
-  return qRgba(static_cast<int32_t>(std::lround(channels[1])),
-               static_cast<int32_t>(std::lround(channels[2])),
-               static_cast<int32_t>(std::lround(channels[3])),
-               static_cast<int32_t>(std::lround(channels[0])));
 }
 
 /** Largest mosaic, pixels across: bigger blocks are drawn smaller. */
@@ -349,55 +305,15 @@ WmtsImageryProvider::loadTileImage(TileKey key,
   return result;
 }
 
-std::optional<WmtsImageryProvider::ProjectedGrid>
+std::optional<ProjectedTileGrid>
 WmtsImageryProvider::projectedGrid(TileKey key) const
 {
   // The part of the tile inside the source's bounds (its layer's extent
   // and the CRS's area of use, see wmtsSourceFor()).
-  GeoRect clip = key.bounds();
-  if (m_source.bounds) {
-    const GeoRect& bounds = *m_source.bounds;
-    clip = GeoRect{std::max(clip.westDeg, bounds.westDeg),
-                   std::max(clip.southDeg, bounds.southDeg),
-                   std::min(clip.eastDeg, bounds.eastDeg),
-                   std::min(clip.northDeg, bounds.northDeg)};
-    if (!(clip.westDeg < clip.eastDeg) || !(clip.southDeg < clip.northDeg)) {
-      return std::nullopt;
-    }
-  }
-  ProjectedGrid grid;
-  grid.clip = clip;
-  const int32_t n = ProjectedGrid::cells;
-  const std::size_t side = static_cast<std::size_t>(n) + 1;
-  grid.points.reserve(side * side);
-  for (int32_t j = 0; j <= n; ++j) {
-    const double lat = clip.northDeg - clip.heightDeg() * j / n;
-    for (int32_t i = 0; i <= n; ++i) {
-      grid.points.emplace_back(clip.westDeg + clip.widthDeg() * i / n, lat);
-    }
-  }
   std::unique_ptr<WmtsCrsTransform> transform = takeTransform();
-  transform->forward(grid.points);
+  std::optional<ProjectedTileGrid> grid =
+      projectedTileGrid(key.bounds(), m_source.bounds, *transform);
   returnTransform(std::move(transform));
-  bool any = false;
-  GeoRect extent{std::numeric_limits<double>::max(),
-                 std::numeric_limits<double>::max(),
-                 std::numeric_limits<double>::lowest(),
-                 std::numeric_limits<double>::lowest()};
-  for (const std::pair<double, double>& point : grid.points) {
-    if (std::isnan(point.first)) {
-      continue;
-    }
-    any = true;
-    extent.westDeg = std::min(extent.westDeg, point.first);
-    extent.eastDeg = std::max(extent.eastDeg, point.first);
-    extent.southDeg = std::min(extent.southDeg, point.second);
-    extent.northDeg = std::max(extent.northDeg, point.second);
-  }
-  if (!any) {
-    return std::nullopt;
-  }
-  grid.extent = extent;
   return grid;
 }
 
@@ -405,7 +321,7 @@ ImageLoadResult
 WmtsImageryProvider::loadReprojected(TileKey key,
                                      const std::atomic<bool>& cancelled)
 {
-  const std::optional<ProjectedGrid> grid = projectedGrid(key);
+  const std::optional<ProjectedTileGrid> grid = projectedGrid(key);
   if (!grid) {
     return outcome(ImageLoadResult::Outcome::NoData);
   }
@@ -425,71 +341,22 @@ WmtsImageryProvider::loadReprojected(TileKey key,
   return result;
 }
 
-QImage WmtsImageryProvider::resample(TileKey key, const ProjectedGrid& grid,
+QImage WmtsImageryProvider::resample(TileKey key, const ProjectedTileGrid& grid,
                                      const WmtsTileWindow& window,
                                      const Mosaic& mosaic) const
 {
-  // Each pixel of the (geographic) tile image: its place in the CRS from
-  // the grid of PROJ's points around it (bilinear between them; a cell of
-  // 1/16 of the tile bends too little to see), then its colour from the
-  // mosaic (bilinear between its pixels).
   const WmtsMatrix& m =
       m_source.matrices.at(static_cast<std::size_t>(window.matrix));
-  const double blockLeft = m.originX + static_cast<double>(window.firstColumn) *
-                                           m.tileWidth * m.pixelSize;
-  const double blockTop = m.originY - static_cast<double>(window.firstRow) *
-                                          m.tileHeight * m.pixelSize;
-  const GeoRect rect = key.bounds();
-  const GeoRect& clip = grid.clip;
-  const int32_t size = m_source.tileSizePx;
-  const int32_t n = ProjectedGrid::cells;
-  const int32_t width = mosaic.image.width();
-  const int32_t height = mosaic.image.height();
-  // Mosaic pixels per CRS unit.
-  const double perUnit = mosaic.scale / m.pixelSize;
-  QImage image(size, size, QImage::Format_ARGB32_Premultiplied);
-  image.fill(Qt::transparent);
-  const std::vector<std::pair<double, double>>& points = grid.points;
-  for (int32_t v = 0; v < size; ++v) {
-    const double lat = rect.northDeg - (v + 0.5) * rect.heightDeg() / size;
-    if (lat > clip.northDeg || lat < clip.southDeg) {
-      continue;
-    }
-    const double gy = (clip.northDeg - lat) / clip.heightDeg() * n;
-    const int32_t j = std::min(static_cast<int32_t>(gy), n - 1);
-    const double fy = gy - j;
-    QRgb* line = reinterpret_cast<QRgb*>(image.scanLine(v));
-    for (int32_t u = 0; u < size; ++u) {
-      const double lon = rect.westDeg + (u + 0.5) * rect.widthDeg() / size;
-      if (lon < clip.westDeg || lon > clip.eastDeg) {
-        continue;
-      }
-      const double gx = (lon - clip.westDeg) / clip.widthDeg() * n;
-      const int32_t i = std::min(static_cast<int32_t>(gx), n - 1);
-      const double fx = gx - i;
-      const std::size_t corner =
-          static_cast<std::size_t>(j) * (static_cast<std::size_t>(n) + 1) +
-          static_cast<std::size_t>(i);
-      const std::pair<double, double>& p00 = points[corner];
-      const std::pair<double, double>& p10 = points[corner + 1];
-      const std::pair<double, double>& p01 =
-          points[corner + static_cast<std::size_t>(n + 1)];
-      const std::pair<double, double>& p11 =
-          points[corner + static_cast<std::size_t>(n + 2)];
-      if (std::isnan(p00.first) || std::isnan(p10.first) ||
-          std::isnan(p01.first) || std::isnan(p11.first)) {
-        continue;
-      }
-      const double x = (1.0 - fy) * ((1.0 - fx) * p00.first + fx * p10.first) +
-                       fy * ((1.0 - fx) * p01.first + fx * p11.first);
-      const double y =
-          (1.0 - fy) * ((1.0 - fx) * p00.second + fx * p10.second) +
-          fy * ((1.0 - fx) * p01.second + fx * p11.second);
-      line[u] = sampleBilinear(mosaic.image, (x - blockLeft) * perUnit - 0.5,
-                               (blockTop - y) * perUnit - 0.5, width, height);
-    }
-  }
-  return image;
+  ProjectedImagePlacement placement;
+  placement.left = m.originX + static_cast<double>(window.firstColumn) *
+                                   m.tileWidth * m.pixelSize;
+  placement.top = m.originY - static_cast<double>(window.firstRow) *
+                                  m.tileHeight * m.pixelSize;
+  // CRS units per mosaic pixel.
+  placement.unitsPerPixelX = m.pixelSize / mosaic.scale;
+  placement.unitsPerPixelY = placement.unitsPerPixelX;
+  return resampleProjectedTile(mosaic.image, placement, key.bounds(), grid,
+                               m_source.tileSizePx);
 }
 
 std::unique_ptr<WmtsCrsTransform> WmtsImageryProvider::takeTransform() const
@@ -543,7 +410,7 @@ WmtsImageryProvider::fetchForRegion(TileKey key, int64_t region,
   std::optional<WmtsTileWindow> window;
   if (isProjectedWmtsCrs(m_source.crs)) {
     // The same tiles as drawing it needs.
-    const std::optional<ProjectedGrid> grid = projectedGrid(key);
+    const std::optional<ProjectedTileGrid> grid = projectedGrid(key);
     if (grid) {
       window = wmtsTileWindowForExtent(m_source, grid->extent, matrix);
     }

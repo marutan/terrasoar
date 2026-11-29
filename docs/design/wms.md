@@ -90,6 +90,8 @@ The rule that most WMS clients get wrong at least once
 | 1.3.0 | CRS:84 | minLon,minLat,maxLon,maxLat |
 | 1.1.1 | EPSG:4326 | minLon,minLat,maxLon,maxLat (1.1.1 always puts x first) |
 | either | Web Mercator | minX,minY,maxX,maxY in metres |
+| 1.3.0 | another EPSG CRS | in the CRS's own axis order (northing first for some, such as EPSG:3035) |
+| 1.1.1 | another EPSG CRS | minX,minY,maxX,maxY (easting first) |
 
 Numbers are written in the shortest form that reads back exactly. With
 1.3.0, CRS:84 is preferred over EPSG:4326 when the server offers both: the
@@ -99,7 +101,9 @@ same picture without the axis question.
 
 `ts::chooseCrs()` takes, in this order, CRS:84 (1.3.0 only), EPSG:4326,
 then Web Mercator under any of its codes (EPSG:3857, EPSG:900913,
-EPSG:102100, EPSG:3785, EPSG:102113), and returns the code in its usual
+EPSG:102100, EPSG:3785, EPSG:102113), then the first other EPSG code PROJ
+knows as a 2D CRS (`ts::isReprojectedWmsCrs()`: the British National
+Grid, UTM zones, LAEA Europe, …), and returns the code in its usual
 spelling. A layer in none of these can't be added; the dialog says why.
 With several layers in one source, only CRS all of them offer count.
 
@@ -137,6 +141,39 @@ levels, because only the texture coordinate changes.
 `tests/globe` draws the same test pattern from an EPSG:4326 server and a
 Web Mercator one and finds them the same except along the edges of the
 pattern (at most 0.8 % of the pixels, near the limit).
+
+## Other coordinate systems
+
+A server offering neither geographic WGS 84 nor Web Mercator, but another
+EPSG CRS (EPSG:27700, the British National Grid, is the usual one), is
+asked for images in that CRS and they are reprojected on the CPU as they
+load, with the machinery of WMTS's projected tile matrix sets
+([wmts.md](wmts.md), `ts/wmts/projectedtile.h`):
+
+1. `ts::wmsProjectedRequest()` takes the tile's rectangle, clipped to the
+   source's bounds (its layers' and the CRS's area of use, so a
+   projection is never asked about places it runs wild), and turns a
+   17 × 17 grid of its points into the CRS through PROJ (one
+   transformation per loader thread).
+2. The GetMap BBOX is the points' extent with two pixels' margin (so the
+   tile's edge pixels have neighbours to blend with); the image has square
+   pixels, its longer side the tile's size.
+3. Each pixel of the geographic tile image finds its place in the CRS by
+   bilinear interpolation between the grid's points, and its colour by
+   bilinear interpolation between the image's pixels
+   (`ts::resampleProjectedTile()`).
+
+The disk cache keeps the images as the server sent them, so offline
+regions and revalidation work as for the other CRSs. GetFeatureInfo turns
+the clicked point into the CRS and asks for its pixel in the same image.
+Such sources aren't fetched in blocks of four tiles: another CRS's block
+isn't its tiles side by side.
+
+`tests/wms` checks the request for the tile with Big Ben in it (BBOX,
+axis order in both versions, square pixels, the point's GetFeatureInfo
+pixel), a northing-first CRS, and draws the mock server's test pattern
+from British National Grid images, matching the geographic pattern except
+along its edges.
 
 ## The provider
 
@@ -199,6 +236,13 @@ The provider reports its status ([providers.md](providers.md)):
 | Ok | The last request succeeded (or none has been made) | Nothing |
 | Offline | The server couldn't be reached | A warning icon on the layer; the tooltip names the server and says saved tiles are shown |
 | Error | The server answered with an error, something that isn't an image, or far too much | An error icon with the server's message; the status bar shows it once |
+
+An error for a tile whose ancestor has been delivered (from the server or
+the cache) changes no status: the renderer draws that coarser tile
+enlarged in its place ([tiling.md](tiling.md)), so the layer still shows
+a map, and a server with nothing past some zoom level isn't flagged.
+`CachedTileFetcher` counts these (`WebTileStatistics::coveredFailures`);
+WMTS, XYZ and web terrain behave the same.
 
 A layer whose source can't even be created (an unusable CRS in a
 hand-edited project) is marked Error at once.

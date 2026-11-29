@@ -113,8 +113,9 @@ struct TileLoaderSettings {
  * outstanding meanwhile.
  *
  * The tiles-ready callback is called on a worker thread after each tile
- * finishes; the application uses it to schedule a frame on the GUI
- * thread.
+ * finishes, loaded or failed; the application uses it to schedule a frame
+ * on the GUI thread (after a failure, the renderer asks for a coarser
+ * tile meanwhile).
  *
  * @threadsafe
  */
@@ -153,8 +154,21 @@ public:
   int32_t outstanding() const;
 
   /**
+   * Returns true if tile @p key failed to load and waits to be asked for
+   * again (see failureRetryDelay).
+   */
+  bool hasFailed(TileKey key) const;
+
+  /**
+   * Returns true if a tile has failed since the last setRequests(): the
+   * requests should be made again with that known (see the renderer's
+   * coarser stand-ins).
+   */
+  bool failedSinceRequests() const { return m_failedSinceRequests.load(); }
+
+  /**
    * Sets the function called (on a worker thread) each time a tile has
-   * finished loading. Set it before requesting tiles.
+   * finished loading, or failed to. Set it before requesting tiles.
    */
   void setTilesReadyCallback(std::function<void()> callback);
 
@@ -202,6 +216,7 @@ private:
   std::atomic<int32_t> m_loadedCount{0};
   std::atomic<int32_t> m_cancelledCount{0};
   std::atomic<int32_t> m_failedCount{0};
+  std::atomic<bool> m_failedSinceRequests{false};
   std::vector<std::thread> m_workers;
 };
 

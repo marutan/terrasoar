@@ -83,7 +83,10 @@ using WmsStatistics = WebTileStatistics;
  * in latitude, so the middle row isn't the children's edge.
  *
  * Images in Web Mercator are delivered as they are and reprojected when
- * drawn (imageProjection()). See docs/design/wms.md.
+ * drawn (imageProjection()). Images in another CRS (the British National
+ * Grid, …) are asked for around the tile (wmsProjectedRequest()) and
+ * reprojected into it through PROJ as they are loaded; the disk cache
+ * keeps them as the server sent them. See docs/design/wms.md.
  *
  * @threadsafe
  */
@@ -154,6 +157,8 @@ private:
   enum class BlockWait { Fetch, Cached, Cancelled };
 
   bool usesBlocks(TileKey key) const;
+  QImage reproject(const QImage& image, TileKey key,
+                   const WmsProjectedRequest& request) const;
   std::optional<ImageLoadResult>
   loadFromBlock(TileKey key, const std::atomic<bool>& cancelled);
   BlockWait waitForBlock(const QString& blockId, TileKey key,

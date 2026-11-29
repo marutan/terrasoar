@@ -939,8 +939,12 @@ private slots:
     QCOMPARE(
         ts::chooseCrs({QStringLiteral("EPSG:102100")}, QStringLiteral("1.3.0")),
         QStringLiteral("EPSG:102100"));
+    // Another EPSG system PROJ knows, reprojected; one it doesn't, refused.
+    QCOMPARE(
+        ts::chooseCrs({QStringLiteral("EPSG:25832")}, QStringLiteral("1.3.0")),
+        QStringLiteral("EPSG:25832"));
     QVERIFY(
-        ts::chooseCrs({QStringLiteral("EPSG:25832")}, QStringLiteral("1.3.0"))
+        ts::chooseCrs({QStringLiteral("EPSG:999999")}, QStringLiteral("1.3.0"))
             .isEmpty());
     for (const char* code : {"EPSG:3857", "epsg:900913", "EPSG:3785",
                              "EPSG:102100", "EPSG:102113"}) {
@@ -1083,9 +1087,9 @@ private slots:
     bad.insert(QStringLiteral("layers"), QJsonArray());
     QVERIFY(!ts::WmsSource::fromJson(bad, &error));
     bad = json;
-    bad.insert(QStringLiteral("crs"), QStringLiteral("EPSG:25832"));
+    bad.insert(QStringLiteral("crs"), QStringLiteral("EPSG:999999"));
     QVERIFY(!ts::WmsSource::fromJson(bad, &error));
-    QVERIFY(error.contains(QStringLiteral("EPSG:25832")));
+    QVERIFY(error.contains(QStringLiteral("EPSG:999999")));
   }
 
   // --- Catalogue
@@ -1395,6 +1399,36 @@ private slots:
     QTest::newRow("oversized") << 3 << QStringLiteral("too large");
   }
 
+  void providerQuietWhereCoarserShown()
+  {
+    // A server failing past some zoom level: an error for a tile whose
+    // coarser tile came (drawn enlarged in its place) changes no status;
+    // one with nothing coarser to show still says Error.
+    std::shared_ptr<MockWmsBehaviour> behaviour =
+        std::make_shared<MockWmsBehaviour>();
+    MockHttpServer server(ts::test::mockWmsHandler(behaviour));
+    ts::WmsProviderSettings single;
+    single.blocks = false;
+    ts::WmsImageryProvider provider(
+        mockSource(server), std::make_shared<ts::NetworkClient>(testNetwork()),
+        single);
+    QCOMPARE(provider.loadTileImage(ts::TileKey{1, 0, 0}, notCancelled).outcome,
+             ts::ImageLoadResult::Outcome::Image);
+    behaviour->failStatus = 500;
+    // Under it (its level-1 ancestor came): quiet.
+    QCOMPARE(provider.loadTileImage(ts::TileKey{5, 3, 4}, notCancelled).outcome,
+             ts::ImageLoadResult::Outcome::Failed);
+    QCOMPARE(provider.status().state, ts::ProviderStatus::State::Ok);
+    QCOMPARE(provider.statistics().coveredFailures, 1);
+    // Elsewhere, nothing coarser: an Error, as before.
+    QCOMPARE(
+        provider.loadTileImage(ts::TileKey{5, 40, 10}, notCancelled).outcome,
+        ts::ImageLoadResult::Outcome::Failed);
+    QCOMPARE(provider.status().state, ts::ProviderStatus::State::Error);
+    QVERIFY(provider.status().message.contains(QStringLiteral("500")));
+    QCOMPARE(provider.statistics().coveredFailures, 1);
+  }
+
   void providerServerErrors()
   {
     QFETCH(int32_t, mode);
@@ -1426,6 +1460,171 @@ private slots:
     QCOMPARE(provider.loadTileImage(ts::TileKey{1, 1, 0}, notCancelled).outcome,
              ts::ImageLoadResult::Outcome::Image);
     QCOMPARE(provider.status().state, ts::ProviderStatus::State::Ok);
+  }
+
+  void projectedCrs()
+  {
+    // Geographic and Web Mercator are still asked for first; else an EPSG
+    // system PROJ knows, such as the British National Grid.
+    QVERIFY(ts::isReprojectedWmsCrs(QStringLiteral("EPSG:27700")));
+    QVERIFY(ts::isReprojectedWmsCrs(QStringLiteral("epsg:27700")));
+    QVERIFY(!ts::isReprojectedWmsCrs(QStringLiteral("EPSG:4326")));
+    QVERIFY(!ts::isReprojectedWmsCrs(QStringLiteral("EPSG:3857")));
+    QVERIFY(!ts::isReprojectedWmsCrs(QStringLiteral("EPSG:999999")));
+    QVERIFY(!ts::isReprojectedWmsCrs(QStringLiteral("AUTO:42001")));
+    QCOMPARE(ts::chooseCrs(
+                 {QStringLiteral("EPSG:27700"), QStringLiteral("EPSG:4326")},
+                 QStringLiteral("1.3.0")),
+             QStringLiteral("EPSG:4326"));
+    QCOMPARE(ts::chooseCrs(
+                 {QStringLiteral("EPSG:27700"), QStringLiteral("EPSG:3857")},
+                 QStringLiteral("1.3.0")),
+             QStringLiteral("EPSG:3857"));
+    QCOMPARE(
+        ts::chooseCrs({QStringLiteral("epsg:27700")}, QStringLiteral("1.1.1")),
+        QStringLiteral("EPSG:27700"));
+
+    // A server offering only the British National Grid: its layer is
+    // drawn there, only where the grid is meant to be used.
+    QString error;
+    const std::optional<ts::WmsCapabilities> capabilities =
+        ts::parseWmsCapabilities(
+            ts::test::mockWmsCapabilities(QStringLiteral("1.3.0"),
+                                          QUrl(QStringLiteral("http://x/wms")),
+                                          QStringLiteral("EPSG:27700")),
+            &error);
+    if (!capabilities) {
+      QFAIL(qPrintable(error));
+    }
+    const std::optional<ts::WmsSource> fromServer =
+        ts::wmsSourceFor(*capabilities, {QStringLiteral("pattern")},
+                         {QString()}, QString(), &error);
+    if (!fromServer || !fromServer->bounds) {
+      QFAIL(qPrintable(error));
+    }
+    QCOMPARE(fromServer->crs, QStringLiteral("EPSG:27700"));
+    QVERIFY(fromServer->bounds->westDeg > -10.0 &&
+            fromServer->bounds->eastDeg < 3.0 &&
+            fromServer->bounds->southDeg > 49.0);
+    const std::optional<ts::WmsSource> back =
+        ts::WmsSource::fromJson(fromServer->toJson(), &error);
+    QVERIFY2(back && back->crs == QStringLiteral("EPSG:27700"),
+             qPrintable(error));
+
+    // The tile with Big Ben in it (E 530269.9, N 179640.7): asked for
+    // around it, easting first in both versions, square pixels.
+    ts::WmsSource source = *fromServer;
+    source.url = QUrl(QStringLiteral("http://example.com/wms"));
+    const ts::TileKey key =
+        ts::TileKey::containing(10, ts::Geodetic{51.5007, -0.1246, 0.0});
+    const std::optional<ts::WmsProjectedRequest> request =
+        ts::wmsProjectedRequest(source, key);
+    if (!request) {
+      QFAIL("no request");
+    }
+    const ts::GeoRect& extent = request->extent;
+    QVERIFY(extent.westDeg < 530269.9 && extent.eastDeg > 530269.9);
+    QVERIFY(extent.southDeg < 179640.7 && extent.northDeg > 179640.7);
+    QCOMPARE(std::max(request->widthPx, request->heightPx), 256);
+    const double across = (extent.eastDeg - extent.westDeg) / request->widthPx;
+    const double down = (extent.northDeg - extent.southDeg) / request->heightPx;
+    QVERIFY(std::abs(across - down) < 1e-9 * across);
+    for (const char* version : {"1.3.0", "1.1.1"}) {
+      source.version = QString::fromLatin1(version);
+      const QUrlQuery query(ts::getMapUrl(source, key));
+      QCOMPARE(query.queryItemValue(source.version == QLatin1String("1.3.0")
+                                        ? QStringLiteral("CRS")
+                                        : QStringLiteral("SRS")),
+               QStringLiteral("EPSG:27700"));
+      const QStringList bbox =
+          query.queryItemValue(QStringLiteral("BBOX")).split(QLatin1Char(','));
+      QCOMPARE(bbox.size(), 4);
+      QCOMPARE(bbox.at(0).toDouble(), extent.westDeg);
+      QCOMPARE(bbox.at(1).toDouble(), extent.southDeg);
+      QCOMPARE(bbox.at(3).toDouble(), extent.northDeg);
+      QCOMPARE(query.queryItemValue(QStringLiteral("WIDTH")).toInt(),
+               request->widthPx);
+      QCOMPARE(query.queryItemValue(QStringLiteral("HEIGHT")).toInt(),
+               request->heightPx);
+    }
+    // Outside the grid's area: nothing asked.
+    QVERIFY(ts::getMapUrl(source, ts::TileKey::containing(
+                                      10, ts::Geodetic{0.0, 100.0, 0.0}))
+                .isEmpty());
+    // GetFeatureInfo: Big Ben's pixel in that image.
+    source.version = QStringLiteral("1.3.0");
+    source.featureInfoUrl = source.url;
+    source.infoFormat = QStringLiteral("text/plain");
+    const QUrlQuery info(ts::getFeatureInfoUrl(source, key, -0.1246, 51.5007));
+    const int32_t i = info.queryItemValue(QStringLiteral("I")).toInt();
+    const int32_t j = info.queryItemValue(QStringLiteral("J")).toInt();
+    const ts::ProjectedImagePlacement& placement = request->placement;
+    QVERIFY(std::abs(placement.left + (i + 0.5) * across - 530269.9) < across);
+    QVERIFY(std::abs(placement.top - (j + 0.5) * across - 179640.7) < across);
+
+    // A CRS with northing first (LAEA Europe): so in 1.3.0's BBOX, not in
+    // 1.1.1's.
+    ts::WmsSource laea = source;
+    laea.crs = QStringLiteral("EPSG:3035");
+    laea.bounds.reset();
+    const ts::TileKey europe =
+        ts::TileKey::containing(6, ts::Geodetic{50.0, 10.0, 0.0});
+    const QStringList v13 = QUrlQuery(ts::getMapUrl(laea, europe))
+                                .queryItemValue(QStringLiteral("BBOX"))
+                                .split(QLatin1Char(','));
+    laea.version = QStringLiteral("1.1.1");
+    const QStringList v11 = QUrlQuery(ts::getMapUrl(laea, europe))
+                                .queryItemValue(QStringLiteral("BBOX"))
+                                .split(QLatin1Char(','));
+    QCOMPARE(v13.size(), 4);
+    QCOMPARE(v11.size(), 4);
+    QCOMPARE(v13.at(0), v11.at(1));
+    QCOMPARE(v13.at(1), v11.at(0));
+  }
+
+  void providerBritishNationalGrid()
+  {
+    // A server drawing only in the British National Grid: each tile one
+    // request around it (no blocks), reprojected into the tile as loaded,
+    // the same picture as the geographic one.
+    std::shared_ptr<MockWmsBehaviour> behaviour =
+        std::make_shared<MockWmsBehaviour>();
+    MockHttpServer server(
+        ts::test::mockWmsHandler(behaviour, QStringLiteral("EPSG:27700")));
+    ts::WmsImageryProvider provider(
+        mockSource(server, QStringLiteral("EPSG:27700")),
+        std::make_shared<ts::NetworkClient>(testNetwork()));
+    QCOMPARE(provider.imageProjection(), ts::TileImageProjection::Geographic);
+    // Scotland, with the edge of the red disc about 0° E, 60° N.
+    const ts::TileKey key =
+        ts::TileKey::containing(5, ts::Geodetic{57.0, -1.0, 0.0});
+    const ts::ImageLoadResult result =
+        provider.loadTileImage(key, notCancelled);
+    QCOMPARE(result.outcome, ts::ImageLoadResult::Outcome::Image);
+    QCOMPARE(server.requestCount(), 1);
+    QCOMPARE(QUrlQuery(server.requests().back().url)
+                 .queryItemValue(QStringLiteral("CRS")),
+             QStringLiteral("EPSG:27700"));
+    const QImage image = result.image.convertToFormat(QImage::Format_ARGB32);
+    QCOMPARE(image.size(), QSize(256, 256));
+    const ts::GeoRect rect = key.bounds();
+    int32_t red = 0;
+    int32_t wrong = 0;
+    for (int32_t row = 0; row < 256; ++row) {
+      const double lat = rect.northDeg - (row + 0.5) * rect.heightDeg() / 256;
+      for (int32_t column = 0; column < 256; ++column) {
+        const double lon =
+            rect.westDeg + (column + 0.5) * rect.widthDeg() / 256;
+        const QRgb expected = ts::test::mockWmsColour(lon, lat, true);
+        const QRgb got = image.pixel(column, row);
+        red +=
+            qAlpha(got) > 128 && qRed(got) > 150 && qGreen(got) < 100 ? 1 : 0;
+        wrong += std::abs(qAlpha(got) - qAlpha(expected)) > 64 ? 1 : 0;
+      }
+    }
+    QVERIFY2(red > 1000, qPrintable(QString::number(red)));
+    // Only along the disc's edge, blended between its pixels.
+    QVERIFY2(wrong < 256 * 256 / 50, qPrintable(QString::number(wrong)));
   }
 
   void providerWebMercator()
@@ -1545,7 +1744,7 @@ private slots:
              QStringLiteral("Mock Agency"));
     QVERIFY(!provider->loadImage(ts::TileKey{1, 0, 0}, notCancelled).isNull());
     QJsonObject broken = source.toJson();
-    broken.insert(QStringLiteral("crs"), QStringLiteral("EPSG:2056"));
+    broken.insert(QStringLiteral("crs"), QStringLiteral("EPSG:999999"));
     QVERIFY(registry.imagery(broken, &error) == nullptr);
     QVERIFY(!error.isEmpty());
   }
