@@ -606,8 +606,16 @@ void MainWindow::showKmlHandles()
   std::vector<EditHandleDraw> draws;
   draws.reserve(m_kmlHandles.size());
   for (const KmlHandle& handle : m_kmlHandles) {
-    draws.push_back(EditHandleDraw{LonLat{handle.lonDeg, handle.latDeg},
-                                   handle.middle, handle.centre});
+    EditHandleDraw draw{LonLat{handle.lonDeg, handle.latDeg}, handle.middle,
+                        handle.centre};
+    if (handle.side) {
+      // Its T points at the centre, its bar towards the side's first
+      // corner.
+      draw.side = true;
+      draw.towards = kmlOverlayCentreHandle;
+      draw.along = handle.index - kmlOverlayFirstSideHandle;
+    }
+    draws.push_back(draw);
   }
   m_globeView->setEditHandles(std::move(draws));
 }
@@ -1152,7 +1160,24 @@ void MainWindow::kmlRightClicked(LonLat point, double degreesPerPixel,
   }
 }
 
-void MainWindow::kmlHandleDragged(int32_t index, LonLat to)
+namespace
+{
+
+/** How held keys make a handle drag: Ctrl turns, else Shift resizes about
+ * the centre. */
+KmlHandleDrag handleDragFor(Qt::KeyboardModifiers modifiers)
+{
+  if (modifiers.testFlag(Qt::ControlModifier)) {
+    return KmlHandleDrag::Rotate;
+  }
+  return modifiers.testFlag(Qt::ShiftModifier) ? KmlHandleDrag::FromCentre
+                                               : KmlHandleDrag::Normal;
+}
+
+} // namespace
+
+void MainWindow::kmlHandleDragged(int32_t index, LonLat to,
+                                  Qt::KeyboardModifiers modifiers)
 {
   if (!m_kmlSelection || m_globeView == nullptr || index < 0 ||
       static_cast<std::size_t>(index) >= m_kmlHandles.size()) {
@@ -1173,7 +1198,9 @@ void MainWindow::kmlHandleDragged(int32_t index, LonLat to)
   // The feature as it would be let go here: the handles that move with
   // this one (a box's neighbouring corners, the middles of the edges).
   KmlFeature moved = *feature;
-  if (!kmlMoveVertex(moved, handle.ring, handle.index, to.lonDeg, to.latDeg)) {
+  const KmlHandleDrag drag = handleDragFor(modifiers);
+  if (!kmlMoveVertex(moved, handle.ring, handle.index, to.lonDeg, to.latDeg,
+                     drag)) {
     return;
   }
   const std::vector<KmlHandle> handles = kmlHandles(moved);
@@ -1185,7 +1212,11 @@ void MainWindow::kmlHandleDragged(int32_t index, LonLat to)
   for (const KmlHandle& at : handles) {
     positions.push_back(LonLat{at.lonDeg, at.latDeg});
   }
-  positions[static_cast<std::size_t>(index)] = to; // under the pointer
+  if (!handle.side && drag != KmlHandleDrag::Rotate) {
+    // Under the pointer; a side's middle stays on the side, which moves
+    // across itself only, and a turned corner stays as far out as it was.
+    positions[static_cast<std::size_t>(index)] = to;
+  }
   m_globeView->moveEditHandles(positions);
   if (moved.kind != KmlFeature::Kind::GroundOverlay || !moved.latLonBox) {
     return;
@@ -1203,7 +1234,8 @@ void MainWindow::kmlHandleDragged(int32_t index, LonLat to)
     QStringList errors;
     applyImageryDraws(drawnStack(), &errors);
   }
-  m_globeView->setGroundOverlayPreview(m_kmlDragPicture, *moved.latLonBox);
+  m_globeView->setGroundOverlayPreview(m_kmlDragPicture, *moved.latLonBox,
+                                       m_kmlDragAlpha);
 }
 
 void MainWindow::endKmlDragPreview()
@@ -1220,7 +1252,8 @@ void MainWindow::endKmlDragPreview()
   }
 }
 
-void MainWindow::kmlHandleMoved(int32_t index, LonLat to)
+void MainWindow::kmlHandleMoved(int32_t index, LonLat to,
+                                Qt::KeyboardModifiers modifiers)
 {
   endKmlDragPreview();
   if (!m_kmlSelection || index < 0 ||
@@ -1239,6 +1272,16 @@ void MainWindow::kmlHandleMoved(int32_t index, LonLat to)
     description = tr("Add Point");
   } else if (handle.centre) {
     description = tr("Move Overlay");
+  } else if (handle.side) {
+    description = tr("Resize Overlay");
+  }
+  const KmlHandleDrag drag = handleDragFor(modifiers);
+  // Only a ground overlay has a centre handle: its corners turn it.
+  const bool overlay = std::any_of(m_kmlHandles.begin(), m_kmlHandles.end(),
+                                   [](const KmlHandle& h) { return h.centre; });
+  if (drag == KmlHandleDrag::Rotate && overlay && !handle.side &&
+      !handle.centre) {
+    description = tr("Rotate Overlay");
   }
   document->edit(description, [&](KmlDocument& changed) {
     KmlFeature* feature = kmlFeatureAt(changed, path);
@@ -1248,7 +1291,7 @@ void MainWindow::kmlHandleMoved(int32_t index, LonLat to)
     return handle.middle ? kmlInsertVertex(*feature, handle.ring, handle.index,
                                            to.lonDeg, to.latDeg)
                          : kmlMoveVertex(*feature, handle.ring, handle.index,
-                                         to.lonDeg, to.latDeg);
+                                         to.lonDeg, to.latDeg, drag);
   });
   refreshKmlDocument(key);
 }

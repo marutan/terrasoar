@@ -2551,6 +2551,64 @@ private slots:
     QCOMPARE(cracks, 0);
   }
 
+  void cameraStaysAboveExaggeratedTerrain()
+  {
+    // A camera put low before the heights arrive rises clear of the
+    // terrain once they do, exaggerated or not; and the ground close below
+    // it isn't cut away by the near plane (no sky shows through it).
+    TS_TEST_REQUIRE_GL(*m_gl);
+    m_gl->makeCurrent();
+    ts::GlobeStyle style;
+    style.graticule = false;
+    style.backgroundRgb = {1.0F, 0.0F, 1.0F};
+    m_renderer->setStyle(style);
+    m_renderer->setImageryProvider(
+        std::make_shared<ts::CheckerboardImageryProvider>(256));
+    m_renderer->setElevationProvider(std::make_shared<SineElevation>());
+    const QColor magenta(255, 0, 255);
+    for (const double exaggeration : {1.0, 5.0}) {
+      m_renderer->setTerrain(true, exaggeration);
+      for (const double tiltDeg : {0.0, 45.0}) {
+        ts::Camera camera = makeCamera(ts::CameraPose{});
+        camera.setSurfaceHeight([this](double latDeg, double lonDeg) {
+          return m_renderer->terrainHeightM(latDeg, lonDeg);
+        });
+        // 50 m from a point on a slope: below the ground, which isn't
+        // known yet.
+        camera.setPose(ts::CameraPose{20.0, 30.0, 50.0, 30.0, tiltDeg});
+        QImage image;
+        const bool settled = QTest::qWaitFor(
+            [&]() {
+              image = render(camera);
+              camera.keepAboveSurface();
+              return !m_renderer->isBusy();
+            },
+            60000);
+        QVERIFY(settled);
+        image = render(camera);
+        const ts::Geodetic eye = camera.eyeGeodetic();
+        const std::optional<double> ground =
+            m_renderer->terrainHeightM(eye.latDeg, eye.lonDeg);
+        if (!ground) {
+          QFAIL("no heights under the eye");
+        }
+        QVERIFY(*ground > 1000.0 * exaggeration);
+        QVERIFY2(eye.heightM >= *ground + ts::Camera::terrainClearanceM - 1e-3,
+                 qPrintable(QStringLiteral("eye %1 m, ground %2 m")
+                                .arg(eye.heightM)
+                                .arg(*ground)));
+        // Looking down or ahead from just above the slope: the ground
+        // fills the view, none of it clipped.
+        QCOMPARE(countColor(image, magenta), 0);
+        QCOMPARE(m_gl->device().takeErrors(), QString());
+      }
+    }
+    m_renderer->setElevationProvider(nullptr);
+    m_renderer->setTerrain(false, 1.0);
+    m_renderer->setImageryProvider(nullptr);
+    m_renderer->setStyle(ts::GlobeStyle());
+  }
+
   void tiltedViewsHoldFrameRate()
   {
     // At the tilt limit over detailed imagery, with and without terrain,

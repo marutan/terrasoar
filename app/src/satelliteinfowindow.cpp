@@ -28,6 +28,7 @@
 #include <QTextBrowser>
 #include <QVBoxLayout>
 
+#include "themecolours.h"
 #include "ts/geo/geoformat.h"
 #include "ts/orbits/earthframes.h"
 
@@ -168,8 +169,9 @@ void SatelliteInfoWindow::render()
                   .arg(timeText(e.epoch), locale.toString(-age, 'f', 1));
   }
   if (m_satellite->old) {
-    ageText += QStringLiteral("<br/><font color=\"#c06000\">%1</font>")
-                   .arg(tr("Older than %1 days: the position may be far off.")
+    ageText += QStringLiteral("<br/><font color=\"%1\">%2</font>")
+                   .arg(warningTextColor(palette()).name(QColor::HexRgb),
+                        tr("Older than %1 days: the position may be far off.")
                             .arg(locale.toString(m_style.maximumAgeDays))
                             .toHtmlEscaped());
   }
@@ -228,6 +230,9 @@ void SatelliteInfoWindow::changeEvent(QEvent* event)
 {
   if (event->type() == QEvent::LanguageChange) {
     m_refresh->setText(tr("&Refresh Elements"));
+    render();
+  } else if (event->type() == QEvent::PaletteChange) {
+    // The warning's orange suits the theme: shown again in the new one.
     render();
   }
   QDialog::changeEvent(event);

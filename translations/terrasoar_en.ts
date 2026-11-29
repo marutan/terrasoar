@@ -3782,6 +3782,14 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <source>Move Overlay</source>
             <translation>Move Overlay</translation>
         </message>
+        <message>
+            <source>Resize Overlay</source>
+            <translation>Resize Overlay</translation>
+        </message>
+        <message>
+            <source>Rotate Overlay</source>
+            <translation>Rotate Overlay</translation>
+        </message>
     </context>
     <context>
         <name>ts::NavigationOverlay</name>

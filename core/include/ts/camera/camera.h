@@ -340,6 +340,13 @@ public:
    */
   void setSurfaceHeight(SurfaceHeight surfaceHeight);
 
+  /**
+   * Applies the pose's limits again, for when the surface has changed
+   * under a still camera (finer heights loaded): the eye rises if the
+   * ground is now above it. Returns true if the pose changed.
+   */
+  bool keepAboveSurface();
+
   /** How far above the terrain the eye stays, metres. */
   static constexpr double terrainClearanceM = 20.0;
 
@@ -453,6 +460,7 @@ private:
   void update();
   void addFootprint(MapFrame& frame) const;
   void keepAboveMapRelief(CameraPose& pose) const;
+  double mapReliefBelowEyeM(const CameraPose& pose) const;
   double mapRangeLimitM(double latDeg, double lonDeg) const;
   std::optional<ScreenPoint> projectOffset(const Vec3& offset) const;
 

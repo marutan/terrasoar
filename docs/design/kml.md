@@ -116,6 +116,16 @@ at most 400 labels, so a file with tens of thousands of places stays
 smooth. Their heights are as for raised shapes (below); an extruded
 point has a stalk down to the ground in LineStyle's colour.
 
+**Opacity.** Everything a KML entry draws follows its opacity in the
+layer tree (its own times its folders' and file's, and its composite
+group's): lines and areas through the vector renderer and ground
+overlays as imagery as before, and now the painted parts too. Each
+`BillboardDraw` (icon, label and stalk) and `ScreenOverlayDraw` carries
+the entry's opacity as `QPainter::setOpacity()` (0 draws nothing, not
+even claiming its crowding cell); a raised shape's line and fill colours
+have their alpha multiplied; and a ground overlay being reshaped is
+previewed at its layer's opacity.
+
 `IconCache` (app) holds the icons: KMZ members and local files read at
 once (`readKmlLocalFile()`), web icons fetched in the background through
 the program's network client and kept in the cache directory
@@ -409,8 +419,30 @@ ring's first and last point together), `kmlInsertVertex()` puts a vertex
 before another with the height between its neighbours',
 `kmlDeleteVertex()` refuses to leave a line fewer than 2 points or a ring
 fewer than 3; points and tracks only move. A ground overlay's handles are
-its corners: a gx:LatLonQuad's move freely, a LatLonBox's move their two
-edges.
+its corners (0–3: a gx:LatLonQuad's move freely, a LatLonBox's move their
+two edges), its centre (4, `kmlOverlayCentreHandle`: moves it whole) and
+the middles of its sides (5–8, `kmlOverlayFirstSideHandle`: south, east,
+north, west). A side resizes in one dimension: a LatLonBox's moves its one
+edge; a quad's moves its two corners together along the side's normal (in
+local metres, longitudes scaled by cos latitude), so the side keeps its
+direction and length. A rotated LatLonBox's handles are where the picture
+is drawn (`kmlOverlayGroundPoint()`: turned about its centre in degrees of
+longitude and latitude), and its corners and sides are dragged in that
+turned frame: the opposite corner or side stays where it is on the
+ground, the rotation is kept, and the box is set again from the new
+centre and size. `GlobeView::handleDragged()` and `handleMoved()` carry
+the keys held (sent again as Shift or Ctrl goes down or up mid-drag, so
+the preview follows at once), which the window turns into a
+`KmlHandleDrag` for `kmlMoveVertex()`. With Shift (`FromCentre`) a corner
+or side resizes about the centre: a box's opposite corner or side mirrors
+the pointer in the turned frame, a quad's moves by the opposite offset, so
+the centre (the corners' mean) stays. With Ctrl (`Rotate`, taking
+precedence) a corner turns the overlay about its centre so that the
+corner points at the pointer, its size kept: a box's rotation is set (the
+angle to the pointer less the corner's own in the unturned picture,
+-180° to 180°), a quad's corners turn in local metres so its shape on the
+ground is kept; a side drags as without. The dragged corner then shows
+where it turned to, not under the pointer.
 
 **`ts::KmlEditDocument`** holds a document being edited, under a *key*
 (`kmledit:<uuid>`, also its path) by which `registerKmlDocument()` makes
@@ -439,7 +471,11 @@ with the one saved.
   paths and areas are tessellated, in the program's yellow.
 - Clicking an element of a document being edited (instead of its
   balloon) selects it: `GlobeView` draws its handles (squares at
-  vertices, dots at middles), dragging one emits `handleMoved()` (a
+  vertices, dots at middles; on a ground overlay a cross at its centre
+  and at each side's middle a T, its bar along the side and its stem
+  pointing at the centre, `EditHandleDraw::towards` and `along` naming
+  the handles that give those directions on screen, so it turns with the
+  view and follows a drag), dragging one emits `handleMoved()` (a
   middle dragged adds a vertex), right-clicking a vertex
   `handleDeleteRequested()`.
 - *Properties…* (Alt+Return, `KmlPropertiesDialog`): name, description

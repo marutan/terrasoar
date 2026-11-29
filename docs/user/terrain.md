@@ -72,9 +72,9 @@ heights stand in until it answers again.
 
 The terrain lies flat on the map, so its relief is shown by **hillshade**:
 slopes facing the north-west are lighter, those facing away darker, as on
-a printed relief map. It fades in as the globe turns into the map. Switch
-it off with **View → Hillshade on the Map**; the choice is saved with the
-project.
+a printed relief map. It fades in as the globe turns into the map. It is
+off at first: switch it on with **View → Hillshade on the Map**; the
+choice is saved with the project.
 
 ## Elevation profiles
 

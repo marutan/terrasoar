@@ -24,6 +24,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <unordered_set>
 #include <utility>
@@ -790,6 +791,15 @@ void GlobeView::paintGL()
   m_globe->render(m_controller.camera(), pass, ratio);
   m_cpuFrameStats.addFrame(nowS() - startS);
   ++m_framesRendered;
+  if (m_globe->heightsGeneration() != m_heightsGeneration) {
+    // Heights loaded this frame (finer ones, or the first where there were
+    // none) may put the ground above a still camera: it rises clear of it,
+    // drawn so next frame.
+    m_heightsGeneration = m_globe->heightsGeneration();
+    if (m_controller.keepAboveSurface()) {
+      requestFrame();
+    }
+  }
 
   drawGroundOverlayPreview();
   drawRaisedShapes();
@@ -866,7 +876,8 @@ void GlobeView::mousePressEvent(QMouseEvent* event)
   }
   if (handle >= 0 && event->button() == Qt::RightButton &&
       !m_editHandles[static_cast<std::size_t>(handle)].middle &&
-      !m_editHandles[static_cast<std::size_t>(handle)].centre) {
+      !m_editHandles[static_cast<std::size_t>(handle)].centre &&
+      !m_editHandles[static_cast<std::size_t>(handle)].side) {
     emit handleDeleteRequested(handle);
     event->accept();
     return;
@@ -913,7 +924,7 @@ void GlobeView::mouseMoveEvent(QMouseEvent* event)
     if (point) {
       m_editHandles[static_cast<std::size_t>(m_dragHandle)].at = *point;
       update();
-      emit handleDragged(m_dragHandle, *point);
+      emit handleDragged(m_dragHandle, *point, event->modifiers());
     }
     event->accept();
     return;
@@ -943,8 +954,8 @@ void GlobeView::mouseReleaseEvent(QMouseEvent* event)
   if (m_dragHandle >= 0 && event->button() == Qt::LeftButton) {
     const int32_t handle = m_dragHandle;
     m_dragHandle = -1;
-    emit handleMoved(handle,
-                     m_editHandles[static_cast<std::size_t>(handle)].at);
+    emit handleMoved(handle, m_editHandles[static_cast<std::size_t>(handle)].at,
+                     event->modifiers());
     event->accept();
     return;
   }
@@ -1120,6 +1131,11 @@ void GlobeView::wheelEvent(QWheelEvent* event)
 
 void GlobeView::keyPressEvent(QKeyEvent* event)
 {
+  if (handleDragModifierChanged(event, true)) {
+    // Shift or Ctrl pressed mid-drag: the preview follows at once.
+    event->accept();
+    return;
+  }
   if (m_drawing != RegionDrawing::None) {
     if (event->key() == Qt::Key_Escape) {
       startRegionDrawing(RegionDrawing::None);
@@ -1167,6 +1183,10 @@ void GlobeView::keyPressEvent(QKeyEvent* event)
 
 void GlobeView::keyReleaseEvent(QKeyEvent* event)
 {
+  if (handleDragModifierChanged(event, false)) {
+    event->accept();
+    return;
+  }
   const uint32_t motion = keyMotion(event->key());
   if (motion != NoMotion) {
     if (!event->isAutoRepeat()) {
@@ -1414,14 +1434,37 @@ void GlobeView::setEditHandles(std::vector<EditHandleDraw> handles)
   update();
 }
 
-void GlobeView::dragHandle(int32_t index, LonLat to)
+void GlobeView::dragHandle(int32_t index, LonLat to,
+                           Qt::KeyboardModifiers modifiers)
 {
   if (index < 0 || static_cast<std::size_t>(index) >= m_editHandles.size()) {
     return;
   }
   m_editHandles[static_cast<std::size_t>(index)].at = to;
-  emit handleDragged(index, to);
-  emit handleMoved(index, to);
+  emit handleDragged(index, to, modifiers);
+  emit handleMoved(index, to, modifiers);
+}
+
+bool GlobeView::handleDragModifierChanged(const QKeyEvent* event, bool down)
+{
+  if (m_dragHandle < 0) {
+    return false;
+  }
+  Qt::KeyboardModifier changed = Qt::NoModifier;
+  if (event->key() == Qt::Key_Shift) {
+    changed = Qt::ShiftModifier;
+  } else if (event->key() == Qt::Key_Control) {
+    changed = Qt::ControlModifier;
+  } else {
+    return false;
+  }
+  // The key's own modifier isn't always in its event yet (X11).
+  Qt::KeyboardModifiers modifiers = event->modifiers();
+  modifiers.setFlag(changed, down);
+  emit handleDragged(m_dragHandle,
+                     m_editHandles[static_cast<std::size_t>(m_dragHandle)].at,
+                     modifiers);
+  return true;
 }
 
 void GlobeView::moveEditHandles(const std::vector<LonLat>& positions)
@@ -1435,9 +1478,10 @@ void GlobeView::moveEditHandles(const std::vector<LonLat>& positions)
   update();
 }
 
-void GlobeView::setGroundOverlayPreview(QImage image, const KmlLatLonBox& box)
+void GlobeView::setGroundOverlayPreview(QImage image, const KmlLatLonBox& box,
+                                        double opacity)
 {
-  m_overlayPreview = OverlayPreview{std::move(image), box};
+  m_overlayPreview = OverlayPreview{std::move(image), box, opacity};
   update();
 }
 
@@ -1555,7 +1599,10 @@ void GlobeView::drawGroundOverlayPreview()
   }
   QPainter painter(this);
   if (!m_overlayPreview->image.isNull()) {
+    // As faded as its layer; the outline stays plain to drag by.
+    painter.setOpacity(std::clamp(m_overlayPreview->opacity, 0.0, 1.0));
     drawPreviewImage(painter, m_overlayPreview->image, grid);
+    painter.setOpacity(1.0);
   }
   drawPreviewOutline(painter, grid);
 }
@@ -1609,12 +1656,53 @@ void GlobeView::drawEditHandles()
   }
   QPainter painter(this);
   painter.setRenderHint(QPainter::Antialiasing, true);
+  // The screen direction from a handle to another, if both are in view.
+  const std::function<std::optional<QPointF>(const QPointF&, int32_t)>
+      directionTo =
+          [this](QPointF from, int32_t other) -> std::optional<QPointF> {
+    if (other < 0 || static_cast<std::size_t>(other) >= m_editHandles.size()) {
+      return std::nullopt;
+    }
+    const std::optional<QPointF> to =
+        groundOnScreen(m_editHandles[static_cast<std::size_t>(other)].at);
+    if (!to) {
+      return std::nullopt;
+    }
+    const QPointF d = *to - from;
+    const double length = std::hypot(d.x(), d.y());
+    if (!(length > 1e-6)) {
+      return std::nullopt;
+    }
+    return d / length;
+  };
   for (const EditHandleDraw& handle : m_editHandles) {
     const std::optional<QPointF> at = groundOnScreen(handle.at);
     if (!at) {
       continue;
     }
-    if (handle.middle) {
+    if (handle.side) {
+      // A T: the bar along the side, the stem pointing into the picture;
+      // white on a black outline, as the centre's cross.
+      constexpr double barPx = 7.0;
+      constexpr double stemPx = 9.0;
+      const std::optional<QPointF> inwards = directionTo(*at, handle.towards);
+      std::optional<QPointF> along = directionTo(*at, handle.along);
+      if (!along && inwards) {
+        along = QPointF(-inwards->y(), inwards->x());
+      }
+      if (!inwards || !along) {
+        continue;
+      }
+      const QLineF bar(*at - *along * barPx, *at + *along * barPx);
+      const QLineF stem(*at, *at + *inwards * stemPx);
+      painter.setPen(QPen(QColor(0, 0, 0), 4.0, Qt::SolidLine, Qt::SquareCap));
+      painter.drawLine(bar);
+      painter.drawLine(stem);
+      painter.setPen(
+          QPen(QColor(255, 255, 255), 2.0, Qt::SolidLine, Qt::SquareCap));
+      painter.drawLine(bar);
+      painter.drawLine(stem);
+    } else if (handle.middle) {
       painter.setPen(QPen(QColor(0, 0, 0, 160), 1.0));
       painter.setBrush(QColor(255, 255, 255, 140));
       painter.drawEllipse(*at, 3.5, 3.5);
@@ -1654,7 +1742,11 @@ void GlobeView::drawScreenOverlays()
   for (const ScreenOverlayDraw& overlay : m_screens) {
     const KmlScreenRect placed = kmlScreenRect(
         overlay.placement, QSizeF(overlay.image.size()), QSizeF(size()));
+    if (overlay.opacity <= 0.0) {
+      continue;
+    }
     painter.save();
+    painter.setOpacity(std::min(overlay.opacity, 1.0));
     painter.translate(placed.pivot);
     painter.rotate(placed.rotationDeg);
     painter.translate(-placed.pivot);
@@ -1983,17 +2075,16 @@ void GlobeView::drawBillboards()
   }
   for (const BillboardDraw* drawn : all) {
     const BillboardDraw& billboard = *drawn;
+    if (billboard.opacity <= 0.0) {
+      continue; // a layer faded right out: nothing, not even its cell
+    }
     const std::optional<QPointF> at = billboardOnScreen(billboard);
     if (!at || !visible.contains(*at)) {
       continue;
     }
+    painter.setOpacity(std::min(billboard.opacity, 1.0));
     if (billboard.stalk && !onMap) {
-      const std::optional<ScreenPoint> foot = camera.project(overlayEcef(
-          billboard.latDeg, billboard.lonDeg, 0.0, OverlayHeight::Ground));
-      if (foot) {
-        painter.setPen(QPen(billboard.stalkColor, 1.5));
-        painter.drawLine(QPointF(foot->xPx, foot->yPx), *at);
-      }
+      drawBillboardStalk(painter, billboard, *at);
     }
     // One icon per cell where they crowd.
     const uint64_t cell =
@@ -2015,6 +2106,18 @@ void GlobeView::drawBillboards()
     if (drawBillboardLabel(painter, font, billboard, *at, iconRect, labels)) {
       ++m_labelsDrawn;
     }
+  }
+}
+
+void GlobeView::drawBillboardStalk(QPainter& painter,
+                                   const BillboardDraw& billboard, QPointF at)
+{
+  const std::optional<ScreenPoint> foot =
+      m_controller.camera().project(overlayEcef(
+          billboard.latDeg, billboard.lonDeg, 0.0, OverlayHeight::Ground));
+  if (foot) {
+    painter.setPen(QPen(billboard.stalkColor, 1.5));
+    painter.drawLine(QPointF(foot->xPx, foot->yPx), at);
   }
 }
 

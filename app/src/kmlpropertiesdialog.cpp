@@ -383,9 +383,15 @@ QWidget* KmlPropertiesDialog::makeData()
 
 void KmlPropertiesDialog::showColor(QPushButton* button, const QColor& color)
 {
+  // The button is filled with the colour, so its text is black or white to
+  // stand out on it, whatever the program's theme (light text on a white
+  // fill is unreadable in dark mode).
+  const QColor text =
+      qGray(color.rgb()) >= 128 ? QColor(0, 0, 0) : QColor(255, 255, 255);
   button->setText(color.name(QColor::HexArgb));
   button->setStyleSheet(
-      QStringLiteral("background-color: %1;").arg(color.name(QColor::HexRgb)));
+      QStringLiteral("background-color: %1; color: %2;")
+          .arg(color.name(QColor::HexRgb), text.name(QColor::HexRgb)));
 }
 
 void KmlPropertiesDialog::chooseColor(QPushButton* button, QColor* color)

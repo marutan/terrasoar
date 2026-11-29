@@ -270,6 +270,13 @@ public:
   std::optional<double> terrainHeightM(double latDeg, double lonDeg);
 
   /**
+   * Returns a number that changes whenever heights are loaded, so that
+   * terrainHeightM() may have changed: the camera is then kept above it
+   * again.
+   */
+  uint64_t heightsGeneration() const { return m_heightsGeneration; }
+
+  /**
    * Returns the ground's real height at (@p latDeg, @p lonDeg) (not
    * exaggerated, the sea floor too) from the finest heights loaded there,
    * shown or not; nothing without a source or before any have loaded.
@@ -429,6 +436,7 @@ private:
   bool m_terrainVisible = false;
   /** Deepest level of the heights in m_heights (where lookups start). */
   int32_t m_deepestHeights = 0;
+  uint64_t m_heightsGeneration = 0;
   double m_exaggeration = 1.0;
   int32_t m_imageryDeepestLevel = 0;
   int32_t m_imageryTileSizePx = 256;

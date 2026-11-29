@@ -55,6 +55,8 @@ as one picture, so overlapping layers don't show through each other.
 ## Opacity and removing
 
 Select a layer or collection and set its **Opacity** with the slider.
+For a KML file, or a folder or entry in it, this fades all it draws:
+icons, labels, lines, areas, shapes above the ground and pictures.
 **Remove** deletes the selected entry (not its data: a WMS layer's saved
 tiles stay until you clear them).
 

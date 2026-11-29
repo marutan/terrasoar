@@ -81,7 +81,7 @@ struct ElevationDraw {
   /** Vertical exaggeration. */
   double exaggeration = 1.0;
   /** True if the terrain is hillshaded on the flat map. */
-  bool hillshade = true;
+  bool hillshade = false;
 };
 
 /**
@@ -92,7 +92,7 @@ double terrainExaggeration(const LayerDefinition& definition);
 
 /**
  * Returns whether an elevation layer's style asks for the flat map to be
- * hillshaded (`{"hillshade": false}` to not), true if it doesn't say.
+ * hillshaded (`{"hillshade": true}`), false if it doesn't say.
  */
 bool terrainHillshade(const LayerDefinition& definition);
 

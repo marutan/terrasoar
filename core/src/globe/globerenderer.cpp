@@ -1392,6 +1392,11 @@ std::optional<double> GlobeRenderer::terrainHeightM(double latDeg,
   return m_tiles->terrainHeightM(latDeg, lonDeg);
 }
 
+uint64_t GlobeRenderer::heightsGeneration() const
+{
+  return m_tiles ? m_tiles->heightsGeneration() : 0;
+}
+
 std::optional<GroundHeight> GlobeRenderer::groundHeight(double latDeg,
                                                         double lonDeg)
 {

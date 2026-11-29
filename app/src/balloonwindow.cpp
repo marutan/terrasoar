@@ -21,6 +21,7 @@
 
 #include <QDesktopServices>
 #include <QEvent>
+#include <QPalette>
 #include <QTextBrowser>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -48,27 +49,35 @@ BalloonWindow::~BalloonWindow() = default;
 void BalloonWindow::changeEvent(QEvent* event)
 {
   if (event->type() == QEvent::LanguageChange && !m_html.isEmpty()) {
-    showBalloon(m_title, m_html, m_background, m_pose, m_base);
+    showBalloon(m_title, m_html, m_background, m_textColor, m_pose, m_base);
   }
   QDialog::changeEvent(event);
 }
 
 void BalloonWindow::showBalloon(const QString& title, const QString& html,
                                 const QColor& background,
+                                const QColor& textColor,
                                 const std::optional<CameraPose>& pose,
                                 const QString& baseDirectory)
 {
   m_title = title;
   m_html = html;
   m_background = background;
+  m_textColor = textColor;
   m_pose = pose;
   m_base = baseDirectory;
   setWindowTitle(title.isEmpty() ? tr("Placemark") : title);
   m_browser->setSearchPaths(
       baseDirectory.isEmpty() ? QStringList() : QStringList{baseDirectory});
-  QPalette palette = m_browser->palette();
-  palette.setColor(QPalette::Base,
-                   background.isValid() ? background : QColor(Qt::white));
+  // An empty palette inherits the program's, so a balloon without its own
+  // colours is readable in dark mode too and follows a change of theme.
+  QPalette palette;
+  if (background.isValid()) {
+    palette.setColor(QPalette::Base, background);
+  }
+  if (textColor.isValid()) {
+    palette.setColor(QPalette::Text, textColor);
+  }
   m_browser->setPalette(palette);
   QString shown = html;
   if (pose) {

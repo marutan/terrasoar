@@ -352,6 +352,9 @@ public:
   /** See TileRenderer::terrainHeightM(). */
   std::optional<double> terrainHeightM(double latDeg, double lonDeg);
 
+  /** See TileRenderer::heightsGeneration(); 0 before the first frame. */
+  uint64_t heightsGeneration() const;
+
   /** See TileRenderer::groundHeight(). */
   std::optional<GroundHeight> groundHeight(double latDeg, double lonDeg);
 

@@ -44,6 +44,7 @@
 #include <QVBoxLayout>
 
 #include "helpwindow.h"
+#include "themecolours.h"
 #include "ts/geo/geoformat.h"
 #include "ts/network/networkclient.h"
 #include "ts/vector/vectorstyle.h"
@@ -464,7 +465,7 @@ void AddWfsDialog::setStatus(const QString& text, bool error)
 {
   m_status = text;
   m_statusLabel->setText(text);
-  m_statusLabel->setStyleSheet(error ? QStringLiteral("color: #c0392b;")
+  m_statusLabel->setStyleSheet(error ? errorTextStyleSheet(palette())
                                      : QString());
 }
 

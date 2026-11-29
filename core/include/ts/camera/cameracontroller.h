@@ -123,6 +123,9 @@ public:
   /** See Camera::setSurfaceHeight(). */
   void setSurfaceHeight(Camera::SurfaceHeight surfaceHeight);
 
+  /** See Camera::keepAboveSurface(). */
+  bool keepAboveSurface();
+
   /**
    * Sets the camera pose directly, stopping any animation (a change of
    * view mode in progress finishes at once).

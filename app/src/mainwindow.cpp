@@ -1207,7 +1207,7 @@ void MainWindow::syncTerrainActions()
   m_hillshadeAction->setEnabled(index.isValid());
   m_profileAction->setEnabled(index.isValid() && m_globeView != nullptr);
   m_hillshadeAction->setChecked(
-      !index.isValid() || terrainHillshade(m_layers->layerDefinition(index)));
+      index.isValid() && terrainHillshade(m_layers->layerDefinition(index)));
 }
 
 void MainWindow::createMenus()
@@ -1677,6 +1677,13 @@ void MainWindow::applyImageryDraws(const LayerStack& stack, QStringList* errors)
             m_kmlDragOverlay->first &&
         source.value(QStringLiteral("feature")).toString() ==
             m_kmlDragOverlay->second) {
+      // The preview's opacity: the layer's, and its composite group's.
+      m_kmlDragAlpha =
+          entry.group >= 0 &&
+                  static_cast<std::size_t>(entry.group) < shown.groups.size()
+              ? entry.alpha *
+                    shown.groups[static_cast<std::size_t>(entry.group)].alpha
+              : entry.alpha;
       entry.alpha = 0.0;
     }
   }
@@ -2719,7 +2726,16 @@ double hotSpotFraction(double value, KmlVec2::Units units, double extent)
 }
 
 /** A raised KML shape as the view draws it. */
-RaisedShapeDraw raisedShapeDraw(const KmlRaisedShape& shape)
+/** @p color with its alpha multiplied by @p opacity. */
+QColor faded(QColor color, double opacity)
+{
+  color.setAlpha(static_cast<int32_t>(
+      std::lround(color.alpha() * std::clamp(opacity, 0.0, 1.0))));
+  return color;
+}
+
+/** @p shape drawn at @p opacity (its layer's in the tree). */
+RaisedShapeDraw raisedShapeDraw(const KmlRaisedShape& shape, double opacity)
 {
   RaisedShapeDraw draw;
   draw.height =
@@ -2727,9 +2743,9 @@ RaisedShapeDraw raisedShapeDraw(const KmlRaisedShape& shape)
   draw.closed = shape.closed;
   draw.surface = shape.surface;
   draw.walls = shape.extrude;
-  draw.line = shape.line;
+  draw.line = faded(shape.line, opacity);
   draw.widthPx = shape.widthPx;
-  draw.fill = shape.fill;
+  draw.fill = faded(shape.fill, opacity);
   for (const std::vector<KmlCoordinate>& ring : shape.rings) {
     std::vector<Geodetic> points;
     points.reserve(ring.size());
@@ -2814,8 +2830,12 @@ void MainWindow::refreshBillboards(const LayerStack& stack)
           provider->trackMarkersAt(m_clock->time());
       points.insert(points.end(), markers.begin(), markers.end());
     }
+    // All at the layer's opacity in the tree (its own times its
+    // folders' and file's).
     for (const KmlBillboard& billboard : points) {
-      draws.push_back(billboardDraw(billboard));
+      BillboardDraw draw = billboardDraw(billboard);
+      draw.opacity = entry.alpha;
+      draws.push_back(std::move(draw));
     }
     for (const KmlFeature* screen : provider->screenOverlays()) {
       ScreenOverlayDraw draw;
@@ -2824,12 +2844,13 @@ void MainWindow::refreshBillboards(const LayerStack& stack)
                      screen->color, false);
       draw.placement = screen->screen.value_or(KmlScreenPlacement{});
       draw.drawOrder = screen->drawOrder;
+      draw.opacity = entry.alpha;
       if (!draw.image.isNull()) {
         screens.push_back(std::move(draw));
       }
     }
     for (const KmlRaisedShape& shape : provider->raisedShapes()) {
-      raised.push_back(raisedShapeDraw(shape));
+      raised.push_back(raisedShapeDraw(shape, entry.alpha));
     }
   }
   // The pack layers' labels (VMAP0's place names) below KML's.
@@ -2912,7 +2933,8 @@ bool MainWindow::showBalloonAt(LonLat point, double degreesPerPixel)
         provider->document()->kmz ? QString() : provider->document()->base;
     m_balloon->showBalloon(placemark.name, kmlBalloonHtml(placemark, style),
                            style.balloon ? style.balloon->backgroundColor
-                                         : QColor(Qt::white),
+                                         : QColor(),
+                           style.balloon ? style.balloon->textColor : QColor(),
                            kmlFeaturePose(placemark), base);
     return true;
   }

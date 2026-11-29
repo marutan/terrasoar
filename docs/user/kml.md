@@ -122,7 +122,14 @@ its points show as small squares.
 - Drag a square to move that point (a placemark moves with its point).
 - Drag one of the small dots between two points to add a point there.
 - Right-click a square to delete that point.
-- Drag a ground overlay's corners to stretch it.
+- Drag a ground overlay's corners to stretch it. The T in the middle of
+  each side moves that side only, making the picture wider or taller
+  without changing the other way. Hold Shift while dragging a corner or a
+  T to resize the picture about its middle, which stays where it is: the
+  opposite corner or side moves the same amount the other way. Hold Ctrl
+  while dragging a corner to turn the picture about its middle, keeping
+  its size. The picture and its handles follow as you drag. The cross in
+  its middle moves the whole picture.
 
 **KML → Properties…** (Alt+Enter), or **Properties…** when you
 right-click a place, path, area or ground overlay in the Layers panel,
