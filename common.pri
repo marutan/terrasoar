@@ -168,5 +168,5 @@ coverage {
 
 # --- Version -----------------------------------------------------------------
 
-TS_VERSION = 0.0.5
+TS_VERSION = 0.0.6
 DEFINES += TS_VERSION_STRING=\\\"$$TS_VERSION\\\"
