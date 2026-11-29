@@ -2006,6 +2006,10 @@ private slots:
     ts::kmlTranslate(point, 1.0, -2.0);
     QCOMPARE(point.geometry->coordinates.front().lonDeg, 6.0);
     QCOMPARE(point.geometry->coordinates.front().latDeg, 4.0);
+  }
+
+  void editOverlayBox()
+  {
     // A ground overlay's box: its corners stretch it.
     ts::KmlFeature overlay;
     overlay.kind = ts::KmlFeature::Kind::GroundOverlay;
@@ -2092,95 +2096,102 @@ private slots:
     QCOMPARE(overlay.latLonBox->south, -3.0);
     QCOMPARE(overlay.latLonBox->north, 9.0);
     QVERIFY(!ts::kmlMoveVertex(overlay, 0, 9, 0.0, 0.0));
-    {
-      // A rotated box: the handles are where the picture is drawn, turned
-      // about its centre; dragging works along its turned sides, the
-      // opposite corner or side staying put and the rotation kept.
-      ts::KmlFeature turned;
-      turned.kind = ts::KmlFeature::Kind::GroundOverlay;
-      ts::KmlLatLonBox r;
-      r.west = 0.0;
-      r.east = 20.0;
-      r.south = 0.0;
-      r.north = 10.0;
-      r.rotationDeg = 90.0; // anticlockwise: the picture's east is north
-      turned.latLonBox = r;
-      const std::function<bool(double, double)> near = [](double a, double b) {
-        return std::abs(a - b) < 1e-9;
-      };
-      const std::function<bool(const ts::KmlHandle&, double, double)> isAt =
-          [&near](const ts::KmlHandle& h, double lon, double lat) {
-            return near(h.lonDeg, lon) && near(h.latDeg, lat);
-          };
-      std::vector<ts::KmlHandle> hs = ts::kmlHandles(turned);
-      QCOMPARE(hs.size(), std::size_t{9});
-      // Each handle on the drawn picture (kmlOverlayGroundPoint()).
-      const std::vector<QPointF> uvs = {{0.0, 1.0}, {1.0, 1.0}, {1.0, 0.0},
-                                        {0.0, 0.0}, {0.5, 0.5}, {0.5, 1.0},
-                                        {1.0, 0.5}, {0.5, 0.0}, {0.0, 0.5}};
-      for (std::size_t i = 0; i < uvs.size(); ++i) {
-        const QPointF g = ts::kmlOverlayGroundPoint(r, uvs[i].x(), uvs[i].y());
-        QVERIFY2(isAt(hs[i], g.x(), g.y()), qPrintable(QString::number(i)));
-      }
-      QVERIFY(isAt(hs[0], 15.0, -5.0)); // SW of the picture
-      QVERIFY(isAt(hs[6], 10.0, 15.0)); // its east side, to the north
-      // The east side dragged out (north) and sideways: 3° longer, the
-      // west side where it was.
-      QVERIFY(ts::kmlMoveVertex(turned, 0, 6, 12.0, 18.0));
-      const ts::KmlLatLonBox& b = *turned.latLonBox;
-      QCOMPARE(b.rotationDeg, 90.0);
-      QVERIFY(near(b.east - b.west, 23.0));
-      QVERIFY(near(b.north - b.south, 10.0));
-      hs = ts::kmlHandles(turned);
-      QVERIFY(isAt(hs[8], 10.0, -5.0)); // west side unmoved
-      QVERIFY(isAt(hs[6], 10.0, 18.0)); // east side on the pointer's line
-      // A corner: the opposite one stays, the dragged one goes under the
-      // pointer.
-      const ts::KmlHandle sw = hs[0];
-      QVERIFY(ts::kmlMoveVertex(turned, 0, 2, 2.0, 20.0));
-      hs = ts::kmlHandles(turned);
-      QVERIFY(isAt(hs[0], sw.lonDeg, sw.latDeg));
-      QVERIFY(isAt(hs[2], 2.0, 20.0));
-      QCOMPARE(turned.latLonBox->rotationDeg, 90.0);
-      // From the centre (Shift), rotated: the centre stays, the opposite
-      // side mirrors the dragged one.
-      const ts::KmlHandle centre = hs[4];
-      const ts::KmlHandle north = hs[7];
-      QVERIFY(ts::kmlMoveVertex(turned, 0, 6, hs[6].lonDeg - 1.0, hs[6].latDeg,
-                                ts::KmlHandleDrag::FromCentre));
-      hs = ts::kmlHandles(turned);
-      QVERIFY(isAt(hs[4], centre.lonDeg, centre.latDeg));
-      QVERIFY(isAt(hs[7], north.lonDeg, north.latDeg)); // the other way
-      QVERIFY(std::abs((hs[6].lonDeg + hs[8].lonDeg) / 2.0 - centre.lonDeg) <
-              1e-9);
-      // With Ctrl a corner turns it about its centre, its size kept: the
-      // corner ends up on the line from the centre to the pointer.
-      const ts::KmlLatLonBox unturned = *turned.latLonBox;
-      const ts::KmlHandle c4 = ts::kmlHandles(turned)[4];
-      QVERIFY(ts::kmlMoveVertex(turned, 0, 0, c4.lonDeg + 3.0, c4.latDeg + 4.0,
-                                ts::KmlHandleDrag::Rotate));
-      QCOMPARE(turned.latLonBox->west, unturned.west);
-      QCOMPARE(turned.latLonBox->east, unturned.east);
-      QCOMPARE(turned.latLonBox->south, unturned.south);
-      QCOMPARE(turned.latLonBox->north, unturned.north);
-      hs = ts::kmlHandles(turned);
-      QVERIFY(isAt(hs[4], c4.lonDeg, c4.latDeg));
-      const double towards =
-          std::atan2(hs[0].latDeg - c4.latDeg, hs[0].lonDeg - c4.lonDeg);
-      QVERIFY(std::abs(towards - std::atan2(4.0, 3.0)) < 1e-9);
-      QVERIFY(turned.latLonBox->rotationDeg > -180.0 &&
-              turned.latLonBox->rotationDeg <= 180.0);
-      // A side with Ctrl drags as without.
-      ts::KmlFeature sideTurned = turned;
-      ts::KmlFeature sideNormal = turned;
-      QVERIFY(ts::kmlMoveVertex(sideTurned, 0, 6, 1.0, 2.0,
-                                ts::KmlHandleDrag::Rotate));
-      QVERIFY(ts::kmlMoveVertex(sideNormal, 0, 6, 1.0, 2.0));
-      QCOMPARE(sideTurned.latLonBox->rotationDeg,
-               sideNormal.latLonBox->rotationDeg);
-      QCOMPARE(sideTurned.latLonBox->east, sideNormal.latLonBox->east);
+  }
+
+  void editRotatedOverlay()
+  {
+    // A rotated box: the handles are where the picture is drawn, turned
+    // about its centre; dragging works along its turned sides, the
+    // opposite corner or side staying put and the rotation kept.
+    ts::KmlFeature turned;
+    turned.kind = ts::KmlFeature::Kind::GroundOverlay;
+    ts::KmlLatLonBox r;
+    r.west = 0.0;
+    r.east = 20.0;
+    r.south = 0.0;
+    r.north = 10.0;
+    r.rotationDeg = 90.0; // anticlockwise: the picture's east is north
+    turned.latLonBox = r;
+    const std::function<bool(double, double)> near = [](double a, double b) {
+      return std::abs(a - b) < 1e-9;
+    };
+    const std::function<bool(const ts::KmlHandle&, double, double)> isAt =
+        [&near](const ts::KmlHandle& h, double lon, double lat) {
+          return near(h.lonDeg, lon) && near(h.latDeg, lat);
+        };
+    std::vector<ts::KmlHandle> hs = ts::kmlHandles(turned);
+    QCOMPARE(hs.size(), std::size_t{9});
+    // Each handle on the drawn picture (kmlOverlayGroundPoint()).
+    const std::vector<QPointF> uvs = {{0.0, 1.0}, {1.0, 1.0}, {1.0, 0.0},
+                                      {0.0, 0.0}, {0.5, 0.5}, {0.5, 1.0},
+                                      {1.0, 0.5}, {0.5, 0.0}, {0.0, 0.5}};
+    for (std::size_t i = 0; i < uvs.size(); ++i) {
+      const QPointF g = ts::kmlOverlayGroundPoint(r, uvs[i].x(), uvs[i].y());
+      QVERIFY2(isAt(hs[i], g.x(), g.y()), qPrintable(QString::number(i)));
     }
-    // A quad the same way, across 180° the shorter way round.
+    QVERIFY(isAt(hs[0], 15.0, -5.0)); // SW of the picture
+    QVERIFY(isAt(hs[6], 10.0, 15.0)); // its east side, to the north
+    // The east side dragged out (north) and sideways: 3° longer, the
+    // west side where it was.
+    QVERIFY(ts::kmlMoveVertex(turned, 0, 6, 12.0, 18.0));
+    const ts::KmlLatLonBox& b = *turned.latLonBox;
+    QCOMPARE(b.rotationDeg, 90.0);
+    QVERIFY(near(b.east - b.west, 23.0));
+    QVERIFY(near(b.north - b.south, 10.0));
+    hs = ts::kmlHandles(turned);
+    QVERIFY(isAt(hs[8], 10.0, -5.0)); // west side unmoved
+    QVERIFY(isAt(hs[6], 10.0, 18.0)); // east side on the pointer's line
+    // A corner: the opposite one stays, the dragged one goes under the
+    // pointer.
+    const ts::KmlHandle sw = hs[0];
+    QVERIFY(ts::kmlMoveVertex(turned, 0, 2, 2.0, 20.0));
+    hs = ts::kmlHandles(turned);
+    QVERIFY(isAt(hs[0], sw.lonDeg, sw.latDeg));
+    QVERIFY(isAt(hs[2], 2.0, 20.0));
+    QCOMPARE(turned.latLonBox->rotationDeg, 90.0);
+    // From the centre (Shift), rotated: the centre stays, the opposite
+    // side mirrors the dragged one.
+    const ts::KmlHandle centre = hs[4];
+    const ts::KmlHandle north = hs[7];
+    QVERIFY(ts::kmlMoveVertex(turned, 0, 6, hs[6].lonDeg - 1.0, hs[6].latDeg,
+                              ts::KmlHandleDrag::FromCentre));
+    hs = ts::kmlHandles(turned);
+    QVERIFY(isAt(hs[4], centre.lonDeg, centre.latDeg));
+    QVERIFY(isAt(hs[7], north.lonDeg, north.latDeg)); // the other way
+    QVERIFY(std::abs((hs[6].lonDeg + hs[8].lonDeg) / 2.0 - centre.lonDeg) <
+            1e-9);
+    // With Ctrl a corner turns it about its centre, its size kept: the
+    // corner ends up on the line from the centre to the pointer.
+    const ts::KmlLatLonBox unturned = *turned.latLonBox;
+    const ts::KmlHandle c4 = ts::kmlHandles(turned)[4];
+    QVERIFY(ts::kmlMoveVertex(turned, 0, 0, c4.lonDeg + 3.0, c4.latDeg + 4.0,
+                              ts::KmlHandleDrag::Rotate));
+    QCOMPARE(turned.latLonBox->west, unturned.west);
+    QCOMPARE(turned.latLonBox->east, unturned.east);
+    QCOMPARE(turned.latLonBox->south, unturned.south);
+    QCOMPARE(turned.latLonBox->north, unturned.north);
+    hs = ts::kmlHandles(turned);
+    QVERIFY(isAt(hs[4], c4.lonDeg, c4.latDeg));
+    const double towards =
+        std::atan2(hs[0].latDeg - c4.latDeg, hs[0].lonDeg - c4.lonDeg);
+    QVERIFY(std::abs(towards - std::atan2(4.0, 3.0)) < 1e-9);
+    QVERIFY(turned.latLonBox->rotationDeg > -180.0 &&
+            turned.latLonBox->rotationDeg <= 180.0);
+    // A side with Ctrl drags as without.
+    ts::KmlFeature sideTurned = turned;
+    ts::KmlFeature sideNormal = turned;
+    QVERIFY(ts::kmlMoveVertex(sideTurned, 0, 6, 1.0, 2.0,
+                              ts::KmlHandleDrag::Rotate));
+    QVERIFY(ts::kmlMoveVertex(sideNormal, 0, 6, 1.0, 2.0));
+    QCOMPARE(sideTurned.latLonBox->rotationDeg,
+             sideNormal.latLonBox->rotationDeg);
+    QCOMPARE(sideTurned.latLonBox->east, sideNormal.latLonBox->east);
+  }
+
+  void editOverlayQuad()
+  {
+    // A gx:LatLonQuad across 180°: its centre moves it whole, the shorter
+    // way round.
     ts::KmlFeature quad;
     quad.kind = ts::KmlFeature::Kind::GroundOverlay;
     ts::KmlLatLonBox corners;
