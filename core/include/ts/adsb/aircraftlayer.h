@@ -163,6 +163,11 @@ struct AircraftStyle {
   QColor color = QColor(255, 220, 0);
   /** Markers' size (length and span), logical pixels. */
   double markerSizePx = 18.0;
+  /**
+   * Labels' text size, as a factor of the program's normal text size (1:
+   * as large; 0.5 to 4).
+   */
+  double labelScale = 1.0;
   /** Callsigns (or addresses) beside the markers. */
   bool labels = true;
   /** The altitude in the label. */

@@ -43,6 +43,7 @@
 #include "ts/orbits/satellitepasses.h"
 #include "ts/orbits/satellitetrack.h"
 #include "ts/orbits/sgp4.h"
+#include "ts/orbits/sun.h"
 
 namespace
 {
@@ -275,6 +276,7 @@ private slots:
   void satelliteSources();
   void satelliteStyles();
   void satelliteDraws();
+  void sunPositions();
 };
 
 void TestOrbits::verificationSet()
@@ -1429,11 +1431,13 @@ void TestOrbits::satelliteStyles()
   QCOMPARE(defaults.future, (ts::TimeSpan{1.0, ts::SpanUnit::Orbits}));
   QCOMPARE(defaults.tracks, ts::TrackMode::Automatic);
   QCOMPARE(defaults.maximumAgeDays, 14.0);
+  QCOMPARE(defaults.labelScale, 1.0);
   QCOMPARE(ts::SatelliteStyle::fromJson(QJsonObject()), defaults);
   // Everything round-trips.
   ts::SatelliteStyle style;
   style.color = QColor(10, 20, 30, 40);
   style.markerSizePx = 9.0;
+  style.labelScale = 1.25;
   style.labels = false;
   style.tracks = ts::TrackMode::All;
   style.past = ts::TimeSpan{45.0, ts::SpanUnit::Minutes};
@@ -1477,10 +1481,12 @@ void TestOrbits::satelliteStyles()
   // Values out of range are clamped; odd ones keep the defaults.
   QJsonObject odd;
   odd.insert(QStringLiteral("markerSizePx"), 1000.0);
+  odd.insert(QStringLiteral("labelScale"), 0.01);
   odd.insert(QStringLiteral("color"), QStringLiteral("not a colour"));
   odd.insert(QStringLiteral("tracks"), QStringLiteral("sometimes"));
   const ts::SatelliteStyle clamped = ts::SatelliteStyle::fromJson(odd);
   QCOMPARE(clamped.markerSizePx, 64.0);
+  QCOMPARE(clamped.labelScale, 0.5);
   QCOMPARE(clamped.color, defaults.color);
   QCOMPARE(clamped.tracks, defaults.tracks);
 }
@@ -1528,6 +1534,48 @@ void TestOrbits::satelliteDraws()
   ts::SatelliteState none;
   none.error = ts::Sgp4Error::Decayed;
   QVERIFY(ts::footprintLine(none, 10.0, look).points.empty());
+}
+
+void TestOrbits::sunPositions()
+{
+  // Against the almanac: the Sun's declination is 0 at the equinox and
+  // ±23.44° at the solstices; at 12:00 UTC it is overhead west of
+  // Greenwich by the equation of time (+16.4 min on 3 November, −14.2 min
+  // on 11 February).
+  const std::function<ts::SunPosition(int32_t, int32_t, int32_t, int32_t,
+                                      int32_t)>
+      at = [](int32_t year, int32_t month, int32_t day, int32_t hour,
+              int32_t minute) {
+        return ts::sunPosition(ts::JulianDate::fromDateTime(QDateTime(
+            QDate(year, month, day), QTime(hour, minute), QTimeZone::utc())));
+      };
+  const ts::SunPosition equinox = at(2024, 3, 20, 3, 6);
+  QVERIFY(std::abs(equinox.declinationDeg) < 0.02);
+  // 03:06 UTC, apparent noon at 12:07.5: 135.4° east.
+  QVERIFY2(std::abs(equinox.subsolarLonDeg - 135.37) < 0.1,
+           qPrintable(QString::number(equinox.subsolarLonDeg)));
+  QVERIFY(std::abs(at(2024, 6, 20, 20, 51).declinationDeg - 23.44) < 0.02);
+  QVERIFY(std::abs(at(2024, 12, 21, 9, 20).declinationDeg + 23.44) < 0.02);
+  const ts::SunPosition november = at(2024, 11, 3, 12, 0);
+  QVERIFY2(std::abs(november.subsolarLonDeg - (-16.43 / 4.0)) < 0.05,
+           qPrintable(QString::number(november.subsolarLonDeg)));
+  const ts::SunPosition february = at(2025, 2, 11, 12, 0);
+  QVERIFY2(std::abs(february.subsolarLonDeg - 14.22 / 4.0) < 0.05,
+           qPrintable(QString::number(february.subsolarLonDeg)));
+  // The direction is a unit vector to the subsolar point; the Sun is
+  // overhead there and 90° from it on the terminator.
+  QVERIFY(std::abs(ts::length(november.directionEcef) - 1.0) < 1e-12);
+  QVERIFY(std::abs(ts::sunElevationDeg(november, november.declinationDeg,
+                                       november.subsolarLonDeg) -
+                   90.0) < 1e-6);
+  QVERIFY(std::abs(ts::sunElevationDeg(november, 0.0,
+                                       november.subsolarLonDeg + 90.0)) < 1e-6);
+  // A day later at the same time it is back near the same longitude (a
+  // solar day), a quarter of a day later 90° west.
+  const ts::SunPosition later = at(2024, 11, 3, 18, 0);
+  QVERIFY(std::abs(std::remainder(
+              later.subsolarLonDeg - (november.subsolarLonDeg - 90.0), 360.0)) <
+          0.01);
 }
 
 QTEST_GUILESS_MAIN(TestOrbits)

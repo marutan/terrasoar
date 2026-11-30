@@ -17,7 +17,8 @@ A new project starts with:
 | Terrain | Relief from the built-in elevation data, off at first ([terrain](terrain.md)) |
 
 **Add Layer** adds more: the built-in layers again (also Land, the
-shoreline filled, and test patterns), a [WMS layer](adding-wms-layers.md),
+shoreline filled, Day and Night, and test patterns), a
+[WMS layer](adding-wms-layers.md),
 an [imagery file](#imagery-files), an
 [elevation file or web terrain](terrain.md), or a solid colour (a tint
 over what is below).
@@ -27,6 +28,23 @@ and choose **Properties…**: the Graticule and Shoreline have a line
 colour and width, Land a fill colour (each with its transparency).
 **Restore Defaults** puts back the built-in colours. A project keeps the
 colours you chose.
+
+## Day and night
+
+**Add Layer → Day and Night** darkens the side of the Earth where it is
+night, on the globe and on the map. It follows the program's clock (the
+time at the bottom of the window): playing the clock, or moving its time,
+moves the night across the Earth. The night starts at sunset, when the
+Sun's top edge goes below the horizon, and deepens through twilight to
+its full darkness where the Sun is 12° below the horizon (the end of
+nautical twilight). The Sun's place is worked out to about a hundredth of
+a degree, a kilometre or so on the ground.
+
+Right-click the layer and choose **Properties…** to set the **night side
+opacity**: 0 % leaves the night as bright as day, 100 % makes it black;
+the default is 60 %. Like any vector layer it darkens what is below it in
+the list, so put it above the imagery and lines it should cover (the
+layer's own opacity, below the list, fades it further).
 
 ## Imagery files
 

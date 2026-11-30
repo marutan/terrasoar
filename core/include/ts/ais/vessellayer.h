@@ -143,6 +143,11 @@ struct VesselStyle {
   bool colourByType = true;
   /** Markers' size (length), logical pixels. */
   double markerSizePx = 16.0;
+  /**
+   * Labels' text size, as a factor of the program's normal text size (1:
+   * as large; 0.5 to 4).
+   */
+  double labelScale = 1.0;
   /** Names (or MMSIs) beside the markers. */
   bool labels = true;
   /** The speed in the label. */

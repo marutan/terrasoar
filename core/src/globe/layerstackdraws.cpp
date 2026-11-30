@@ -75,9 +75,11 @@ std::vector<VectorLayerDraw> vectorDrawsForStack(const LayerStack& stack,
     VectorLayerDraw draw;
     draw.style = VectorStyle::fromJson(entry.definition.style);
     draw.alpha = entry.alpha;
-    if (entry.definition.source.value(QStringLiteral("kind")).toString() ==
-        QLatin1String("graticule")) {
+    if (kind == QLatin1String("graticule")) {
       draw.kind = VectorLayerDraw::Kind::Graticule;
+    } else if (kind == QLatin1String("night")) {
+      draw.kind = VectorLayerDraw::Kind::Night;
+      draw.nightOpacity = nightSideOpacity(entry.definition);
     } else {
       QString error;
       draw.provider = registry.features(entry.definition.source, &error);
@@ -124,6 +126,13 @@ double terrainExaggeration(const LayerDefinition& definition)
   const double value =
       definition.style.value(QStringLiteral("exaggeration")).toDouble(1.0);
   return std::isfinite(value) ? std::clamp(value, 0.1, 20.0) : 1.0;
+}
+
+double nightSideOpacity(const LayerDefinition& definition)
+{
+  const double value =
+      definition.style.value(QStringLiteral("nightOpacity")).toDouble(0.6);
+  return std::isfinite(value) ? std::clamp(value, 0.0, 1.0) : 0.6;
 }
 
 bool terrainHillshade(const LayerDefinition& definition)

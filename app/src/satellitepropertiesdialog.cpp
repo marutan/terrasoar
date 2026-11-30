@@ -19,6 +19,8 @@
  */
 #include "satellitepropertiesdialog.h"
 
+#include <cmath>
+#include <cstdint>
 #include <utility>
 
 #include <QCheckBox>
@@ -32,6 +34,7 @@
 #include <QLabel>
 #include <QPixmap>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QVBoxLayout>
 
 namespace ts
@@ -89,14 +92,15 @@ SatellitePropertiesDialog::SatellitePropertiesDialog(
     : QDialog(parent), m_original(style), m_name(std::move(name)),
       m_color(style.color), m_colorButton(new QPushButton(this)),
       m_size(new QDoubleSpinBox(this)), m_labels(new QCheckBox(this)),
-      m_tracks(new QComboBox(this)), m_past(new TimeSpanEdit(this)),
-      m_future(new TimeSpanEdit(this)), m_groundTrack(new QCheckBox(this)),
-      m_footprints(new QComboBox(this)), m_elevation(new QDoubleSpinBox(this)),
+      m_labelSize(new QSpinBox(this)), m_tracks(new QComboBox(this)),
+      m_past(new TimeSpanEdit(this)), m_future(new TimeSpanEdit(this)),
+      m_groundTrack(new QCheckBox(this)), m_footprints(new QComboBox(this)),
+      m_elevation(new QDoubleSpinBox(this)),
       m_maximumAge(new QDoubleSpinBox(this)), m_colorLabel(new QLabel(this)),
-      m_sizeLabel(new QLabel(this)), m_tracksLabel(new QLabel(this)),
-      m_pastLabel(new QLabel(this)), m_futureLabel(new QLabel(this)),
-      m_footprintsLabel(new QLabel(this)), m_elevationLabel(new QLabel(this)),
-      m_ageLabel(new QLabel(this))
+      m_sizeLabel(new QLabel(this)), m_labelSizeLabel(new QLabel(this)),
+      m_tracksLabel(new QLabel(this)), m_pastLabel(new QLabel(this)),
+      m_futureLabel(new QLabel(this)), m_footprintsLabel(new QLabel(this)),
+      m_elevationLabel(new QLabel(this)), m_ageLabel(new QLabel(this))
 {
   setObjectName(QStringLiteral("satellitePropertiesDialog"));
   m_past->setObjectName(QStringLiteral("pastSpan"));
@@ -107,6 +111,11 @@ SatellitePropertiesDialog::SatellitePropertiesDialog(
   m_size->setDecimals(1);
   m_size->setValue(style.markerSizePx);
   m_labels->setChecked(style.labels);
+  m_labelSize->setObjectName(QStringLiteral("labelSize"));
+  m_labelSize->setRange(50, 400);
+  m_labelSize->setSingleStep(10);
+  m_labelSize->setValue(
+      static_cast<int32_t>(std::lround(style.labelScale * 100.0)));
   for (const TrackMode mode : {TrackMode::None, TrackMode::Selected,
                                TrackMode::Automatic, TrackMode::All}) {
     m_tracks->addItem(QString(), static_cast<int32_t>(mode));
@@ -134,6 +143,7 @@ SatellitePropertiesDialog::SatellitePropertiesDialog(
   form->addRow(m_colorLabel, m_colorButton);
   form->addRow(m_sizeLabel, m_size);
   form->addRow(QString(), m_labels);
+  form->addRow(m_labelSizeLabel, m_labelSize);
   form->addRow(m_tracksLabel, m_tracks);
   form->addRow(m_pastLabel, m_past);
   form->addRow(m_futureLabel, m_future);
@@ -159,6 +169,7 @@ SatelliteStyle SatellitePropertiesDialog::style() const
   style.color = m_color;
   style.markerSizePx = m_size->value();
   style.labels = m_labels->isChecked();
+  style.labelScale = m_labelSize->value() / 100.0;
   style.tracks = static_cast<TrackMode>(m_tracks->currentData().toInt());
   style.past = m_past->span();
   style.future = m_future->span();
@@ -206,6 +217,11 @@ void SatellitePropertiesDialog::retranslateUi()
   m_sizeLabel->setBuddy(m_size);
   m_size->setSuffix(tr(" px"));
   m_labels->setText(tr("&Names beside the markers"));
+  m_labelSizeLabel->setText(tr("T&ext size:"));
+  m_labelSizeLabel->setBuddy(m_labelSize);
+  m_labelSize->setSuffix(tr(" %"));
+  m_labelSize->setToolTip(
+      tr("The names' size, as a share of the program's normal text size"));
   m_tracksLabel->setText(tr("&Tracks:"));
   m_tracksLabel->setBuddy(m_tracks);
   m_tracks->setItemText(0, tr("None"));

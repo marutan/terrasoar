@@ -515,11 +515,18 @@ struct TileSelector::View {
   /** Whether a tile was split last time; null if not known. */
   const std::function<bool(const TileKey&)>* wasRefined = nullptr;
 
-  explicit View(const Camera& viewCamera, bool forceMap = false)
-      : camera(&viewCamera), morph(forceMap ? 1.0 : viewCamera.morph())
+  /**
+   * The view of @p viewCamera (on the map if @p forceMap), with terrain up
+   * to @p terrainM metres high (TileSelectionSettings::terrainHeightM).
+   */
+  explicit View(const Camera& viewCamera, bool forceMap = false,
+                double terrainM = 0.0)
+      : camera(&viewCamera), morph(forceMap ? 1.0 : viewCamera.morph()),
+        terrainHeightM(terrainM)
   {
     if (morph > 0.0) {
-      frame = viewCamera.mapFrame();
+      // On a tilted map, what is in view takes in the terrain's relief.
+      frame = viewCamera.mapFrame(terrainM);
       halfWidthM = frame.halfWidthM;
       halfHeightM = frame.halfHeightM;
     }
@@ -625,8 +632,7 @@ bool TileSelector::isVisibleOnMap(const Camera& camera, TileKey key)
 
 double TileSelector::screenSpaceErrorPx(const Camera& camera, TileKey key) const
 {
-  View view(camera);
-  view.terrainHeightM = m_settings.terrainHeightM;
+  View view(camera, false, m_settings.terrainHeightM);
   return screenSpaceErrorPx(view, key);
 }
 
@@ -826,8 +832,7 @@ TileSelection TileSelector::select(
 // NOLINTEND(bugprone-easily-swappable-parameters)
 {
   TileSelection selection;
-  View view(camera);
-  view.terrainHeightM = m_settings.terrainHeightM;
+  View view(camera, false, m_settings.terrainHeightM);
   view.wasRefined = wasRefined ? &wasRefined : nullptr;
   for (const TileKey& root : TileKey::roots()) {
     visit(view, root, isRenderable, selection);

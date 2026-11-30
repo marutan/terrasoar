@@ -282,6 +282,7 @@ QJsonObject VesselStyle::toJson() const
   json.insert(QStringLiteral("color"), color.name(QColor::HexArgb));
   json.insert(QStringLiteral("colourByType"), colourByType);
   json.insert(QStringLiteral("markerSizePx"), markerSizePx);
+  json.insert(QStringLiteral("labelScale"), labelScale);
   json.insert(QStringLiteral("labels"), labels);
   json.insert(QStringLiteral("labelSpeed"), labelSpeed);
   json.insert(QStringLiteral("labelDestination"), labelDestination);
@@ -392,6 +393,9 @@ VesselStyle VesselStyle::fromJson(const QJsonObject& json)
   style.markerSizePx = std::clamp(
       json.value(QLatin1String("markerSizePx")).toDouble(style.markerSizePx),
       4.0, 64.0);
+  style.labelScale = std::clamp(
+      json.value(QLatin1String("labelScale")).toDouble(style.labelScale), 0.5,
+      4.0);
   style.labels = json.value(QLatin1String("labels")).toBool(style.labels);
   style.labelSpeed =
       json.value(QLatin1String("labelSpeed")).toBool(style.labelSpeed);
@@ -428,8 +432,8 @@ VesselStyle VesselStyle::fromJson(const QJsonObject& json)
 bool VesselStyle::operator==(const VesselStyle& other) const
 {
   return color == other.color && colourByType == other.colourByType &&
-         markerSizePx == other.markerSizePx && labels == other.labels &&
-         labelSpeed == other.labelSpeed &&
+         markerSizePx == other.markerSizePx && labelScale == other.labelScale &&
+         labels == other.labels && labelSpeed == other.labelSpeed &&
          labelDestination == other.labelDestination &&
          courseVectorMinutes == other.courseVectorMinutes &&
          trail == other.trail && trailColouring == other.trailColouring &&

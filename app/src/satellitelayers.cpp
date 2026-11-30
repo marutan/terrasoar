@@ -383,7 +383,7 @@ void SatelliteLayers::drawSatellite(const TaskInfo& info,
     labelColor.setAlpha(static_cast<int32_t>(
         std::lround(std::clamp(color.alpha() * layer.alpha, 0.0, 255.0))));
     label.labelColor = labelColor;
-    label.labelScale = info.selected ? 1.1 : 0.9;
+    label.labelScale = style.labelScale * (info.selected ? 1.1 : 0.9);
     m_labels.push_back(std::move(label));
   }
   TrackLook look;

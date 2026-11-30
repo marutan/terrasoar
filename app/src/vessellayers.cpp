@@ -524,7 +524,7 @@ void VesselLayers::drawVessel(const DrawnVessel& vessel,
   labelColor.setAlpha(
       static_cast<int32_t>(std::lround(labelColor.alpha() * alpha)));
   label.labelColor = labelColor;
-  label.labelScale = selected ? 1.0 : 0.85;
+  label.labelScale = style.labelScale * (selected ? 1.0 : 0.85);
   m_labels.push_back(std::move(label));
 }
 

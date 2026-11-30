@@ -301,6 +301,7 @@ QJsonObject AircraftStyle::toJson() const
   QJsonObject json;
   json.insert(QStringLiteral("color"), colorJson(color));
   json.insert(QStringLiteral("markerSizePx"), markerSizePx);
+  json.insert(QStringLiteral("labelScale"), labelScale);
   json.insert(QStringLiteral("labels"), labels);
   json.insert(QStringLiteral("labelAltitude"), labelAltitude);
   json.insert(QStringLiteral("labelSpeed"), labelSpeed);
@@ -354,6 +355,9 @@ AircraftStyle AircraftStyle::fromJson(const QJsonObject& json)
   style.markerSizePx = std::clamp(
       json.value(QLatin1String("markerSizePx")).toDouble(style.markerSizePx),
       4.0, 64.0);
+  style.labelScale = std::clamp(
+      json.value(QLatin1String("labelScale")).toDouble(style.labelScale), 0.5,
+      4.0);
   style.labels = json.value(QLatin1String("labels")).toBool(style.labels);
   style.labelAltitude =
       json.value(QLatin1String("labelAltitude")).toBool(style.labelAltitude);
@@ -410,7 +414,8 @@ AircraftStyle AircraftStyle::fromJson(const QJsonObject& json)
 bool AircraftStyle::operator==(const AircraftStyle& other) const
 {
   return color == other.color && markerSizePx == other.markerSizePx &&
-         labels == other.labels && labelAltitude == other.labelAltitude &&
+         labelScale == other.labelScale && labels == other.labels &&
+         labelAltitude == other.labelAltitude &&
          labelSpeed == other.labelSpeed && dropLines == other.dropLines &&
          trail == other.trail && colouring == other.colouring &&
          timing.staleS == other.timing.staleS &&

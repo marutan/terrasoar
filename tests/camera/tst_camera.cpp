@@ -255,6 +255,46 @@ private slots:
                             .arg(aboveM)));
   }
 
+  void tiltedMapFootprintTakesInRelief()
+  {
+    // A tilted map raises the terrain towards the eye: ground in front of
+    // where the bottom of the view meets the plane can be in sight, so the
+    // footprint given the terrain's height takes it in.
+    const ts::Camera camera =
+        makeMapCamera("mercator", ts::CameraPose{45.0, 5.0, 1.0e4, 30.0, 60.0});
+    const ts::MapFrame flat = camera.mapFrame();
+    const ts::MapFrame relief = camera.mapFrame(3000.0);
+    const std::optional<ts::MapPoint> bottom =
+        camera.mapOffsetAt(0.5 * widthPx, heightPx - 0.5);
+    if (!bottom) {
+      QFAIL("no map at the bottom of the view");
+    }
+    // On the bottom edge's ray, 1500 m above the plane: nearer the eye's
+    // foot by the share of its height.
+    const double share = 1500.0 / flat.eyeHeightAbovePlaneM;
+    const ts::MapPoint foot = flat.eyeFootM;
+    const ts::MapPoint raised{foot.xM + (bottom->xM - foot.xM) * (1.0 - share),
+                              foot.yM + (bottom->yM - foot.yM) * (1.0 - share)};
+    const ts::MapRect spot{raised.xM - 1.0, raised.yM - 1.0, raised.xM + 1.0,
+                           raised.yM + 1.0};
+    QVERIFY(!flat.rectInView(spot));
+    QVERIFY(relief.rectInView(spot));
+    // Everything in the flat footprint stays in.
+    for (const ts::MapPoint& p : flat.footprint) {
+      QVERIFY(relief.rectInView(
+          ts::MapRect{p.xM - 1.0, p.yM - 1.0, p.xM + 1.0, p.yM + 1.0}));
+    }
+    // Turned but not tilted: no relief, the same footprint.
+    const ts::Camera turned =
+        makeMapCamera("mercator", ts::CameraPose{45.0, 5.0, 1.0e4, 30.0, 0.0});
+    QCOMPARE(turned.mapFrame(3000.0).footprint.size(),
+             turned.mapFrame().footprint.size());
+    for (std::size_t i = 0; i < turned.mapFrame().footprint.size(); ++i) {
+      QCOMPARE(turned.mapFrame(3000.0).footprint.at(i).xM,
+               turned.mapFrame().footprint.at(i).xM);
+    }
+  }
+
   void poseIsClamped()
   {
     ts::Camera camera;
@@ -593,6 +633,8 @@ private slots:
     QTest::newRow("zoom out, turn and tilt")
         << static_cast<uint32_t>(ts::ZoomOut | ts::TurnLeft | ts::TiltUp)
         << 1e-6;
+    QTest::newRow("up") << static_cast<uint32_t>(ts::MoveUp) << 1e-6;
+    QTest::newRow("down") << static_cast<uint32_t>(ts::MoveDown) << 1e-6;
   }
 
   void keysAreFrameRateIndependent()
@@ -649,6 +691,89 @@ private slots:
     QVERIFY(move.camera().pose().targetLatDeg > 0.0);
     move.setMotion(ts::NoMotion);
     QVERIFY(!move.isAnimating());
+  }
+
+  void moveUpAndDown()
+  {
+    // Space and C: the eye rises or sinks straight up and down at the
+    // zoom's rate, looking the same way.
+    // Looking straight down: the same as zooming.
+    const ts::CameraPose down{20.0, 30.0, 1.0e5, 40.0, 0.0};
+    ts::CameraController straight = makeController(down);
+    straight.setMotion(ts::MoveUp);
+    runFor(straight, 1.0, 60.0);
+    QVERIFY(std::abs(straight.camera().pose().rangeM - 2.0e5) < 1e-6);
+    QVERIFY(targetDistanceM(down, straight.camera().pose()) < 1e-6);
+    // Tilted: twice as high, over the same ground, the view the same way;
+    // the target moves ahead.
+    const ts::CameraPose tilted{20.0, 30.0, 1.0e5, 40.0, 60.0};
+    ts::CameraController controller = makeController(tilted);
+    const ts::Geodetic eyeBefore = controller.camera().eyeGeodetic();
+    controller.setMotion(ts::MoveUp);
+    runFor(controller, 1.0, 60.0);
+    const ts::CameraPose& up = controller.camera().pose();
+    QVERIFY(std::abs(up.rangeM - 2.0e5) < 1e-6);
+    QCOMPARE(up.headingDeg, 40.0);
+    QCOMPARE(up.tiltDeg, 60.0);
+    // Half the range behind the target, along the ground: 86.6 km more.
+    const double aheadM = targetDistanceM(tilted, up);
+    QVERIFY2(std::abs(aheadM - 1.0e5 * std::sin(ts::degToRad(60.0))) < 1.0,
+             qPrintable(QString::number(aheadM, 'f', 6)));
+    const ts::Geodetic eyeAfter = controller.camera().eyeGeodetic();
+    const double driftM =
+        ts::geodesicInverse(eyeBefore.latDeg, eyeBefore.lonDeg, eyeAfter.latDeg,
+                            eyeAfter.lonDeg)
+            .distanceM;
+    // Over the same ground but for the Earth's curve: the tilt is from the
+    // target's vertical, which turns as the target moves 87 km.
+    QVERIFY2(driftM < 0.05 * aheadM, qPrintable(QString::number(driftM)));
+    QVERIFY2(std::abs(eyeAfter.heightM / eyeBefore.heightM - 2.0) < 0.05,
+             qPrintable(QString::number(eyeAfter.heightM / eyeBefore.heightM)));
+    // Low down the curve hardly counts: straight up to under 0.1 % of
+    // the 1.7 km the target moves.
+    ts::CameraController low =
+        makeController(ts::CameraPose{20.0, 30.0, 2000.0, 40.0, 60.0});
+    const ts::Geodetic lowBefore = low.camera().eyeGeodetic();
+    low.setMotion(ts::MoveUp);
+    runFor(low, 1.0, 60.0);
+    const ts::Geodetic lowAfter = low.camera().eyeGeodetic();
+    const double lowDriftM =
+        ts::geodesicInverse(lowBefore.latDeg, lowBefore.lonDeg, lowAfter.latDeg,
+                            lowAfter.lonDeg)
+            .distanceM;
+    QVERIFY2(lowDriftM < 0.001 * 2000.0 * std::sin(ts::degToRad(60.0)),
+             qPrintable(QString::number(lowDriftM)));
+    // Down again: back where it started.
+    controller.setMotion(ts::MoveDown);
+    runFor(controller, 1.0, 60.0);
+    QVERIFY(std::abs(controller.camera().pose().rangeM - 1.0e5) < 1e-6);
+    QVERIFY(targetDistanceM(tilted, controller.camera().pose()) < 1e-3);
+    // Held at the largest range, rising doesn't slide the view along.
+    ts::CameraController high = makeController(
+        ts::CameraPose{20.0, 30.0, ts::Camera::maximumRangeM, 40.0, 30.0});
+    const ts::CameraPose top = high.camera().pose();
+    high.setMotion(ts::MoveUp);
+    runFor(high, 1.0, 60.0);
+    QCOMPARE(high.camera().pose().rangeM, top.rangeM);
+    QVERIFY(targetDistanceM(top, high.camera().pose()) < 1e-6);
+    // On a tilted map: the eye's foot stays put on the map.
+    ts::CameraController map = makeMapController(
+        "mercator", ts::CameraPose{20.0, 30.0, 1.0e5, 40.0, 45.0});
+    const ts::MapFrame before = map.camera().mapFrame();
+    const double mapRangeBeforeM = mapRangeM(map.camera());
+    map.setMotion(ts::MoveUp);
+    runFor(map, 1.0, 60.0);
+    const ts::MapFrame after = map.camera().mapFrame();
+    // The map's own zoom doubles (its range in metres follows the scale
+    // where the centre moved to).
+    QVERIFY(std::abs(mapRangeM(map.camera()) / mapRangeBeforeM - 2.0) < 1e-9);
+    const double footShiftM =
+        std::hypot(after.centreXM + after.eyeFootM.xM -
+                       (before.centreXM + before.eyeFootM.xM),
+                   after.centreYM + after.eyeFootM.yM -
+                       (before.centreYM + before.eyeFootM.yM));
+    QVERIFY2(footShiftM < 0.01 * 1.0e5,
+             qPrintable(QString::number(footShiftM)));
   }
 
   void inertiaIsFrameRateIndependent()

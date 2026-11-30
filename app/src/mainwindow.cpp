@@ -37,6 +37,7 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -95,6 +96,7 @@
 #include "kmllinks.h"
 #include "layertreedock.h"
 #include "newregiondialog.h"
+#include "nightpropertiesdialog.h"
 #include "offlineregionmanager.h"
 #include "offlineregionsdialog.h"
 #include "packmanager.h"
@@ -121,6 +123,8 @@
 #include "ts/kml/kmlwriter.h"
 #include "ts/layers/layertreemodel.h"
 #include "ts/layers/projectfile.h"
+#include "ts/orbits/orbitalelements.h"
+#include "ts/orbits/sun.h"
 #include "ts/packs/basepack.h"
 #include "ts/packs/packmanifest.h"
 #include "ts/projection/projection.h"
@@ -995,6 +999,12 @@ void MainWindow::createActions()
   connect(m_saveAsAction, &QAction::triggered, this,
           [this]() { saveProjectDialog(true); });
 
+  m_saveImageAction = new QAction(this);
+  m_saveImageAction->setObjectName(QStringLiteral("saveImageAction"));
+  m_saveImageAction->setEnabled(m_globeView != nullptr);
+  connect(m_saveImageAction, &QAction::triggered, this,
+          &MainWindow::saveImageDialog);
+
   m_userGuideAction = new QAction(this);
   m_userGuideAction->setObjectName(QStringLiteral("userGuideAction"));
   m_userGuideAction->setShortcut(QKeySequence::HelpContents);
@@ -1217,6 +1227,7 @@ void MainWindow::createMenus()
   m_fileMenu->addAction(m_openAction);
   m_fileMenu->addAction(m_saveAction);
   m_fileMenu->addAction(m_saveAsAction);
+  m_fileMenu->addAction(m_saveImageAction);
   m_fileMenu->addSeparator();
   m_fileMenu->addAction(m_offlineRegionsAction);
   m_fileMenu->addAction(m_dataPacksAction);
@@ -1504,6 +1515,9 @@ void MainWindow::retranslateUi()
   m_saveAction->setStatusTip(tr("Save the layers and view"));
   m_saveAsAction->setText(tr("Save Project &As…"));
   m_saveAsAction->setStatusTip(tr("Save the layers and view to a new file"));
+  m_saveImageAction->setText(tr("Save &Image…"));
+  m_saveImageAction->setStatusTip(
+      tr("Save the globe or map as it is shown now to a PNG image"));
   m_debugOverlayAction->setText(tr("&Debug Overlay"));
   m_debugOverlayAction->setStatusTip(
       tr("Show frame times and the camera position over the globe"));
@@ -1642,7 +1656,16 @@ void MainWindow::refreshLayers()
   for (const VectorStackEntry& entry : stack.vectors) {
     m_drawnVectors.append(entry.definition.source);
   }
-  m_globeView->setVectorDraws(vectorDrawsForStack(stack, *m_registry, &errors));
+  const std::vector<VectorLayerDraw> vectorDraws =
+      vectorDrawsForStack(stack, *m_registry, &errors);
+  // A day-and-night layer follows the clock while it runs.
+  m_clock->setTicking(this, std::any_of(vectorDraws.begin(), vectorDraws.end(),
+                                        [](const VectorLayerDraw& draw) {
+                                          return draw.kind ==
+                                                 VectorLayerDraw::Kind::Night;
+                                        }));
+  m_globeView->setVectorDraws(vectorDraws);
+  updateSun();
   m_globeView->setElevationDraw(
       elevationDrawForStack(stack, *m_registry, &errors));
   m_globeView->setAttributions(attributionsForStack(stack, *m_registry));
@@ -1691,8 +1714,17 @@ void MainWindow::applyImageryDraws(const LayerStack& stack, QStringList* errors)
       imageryDrawsForStack(shown, *m_registry, errors));
 }
 
+void MainWindow::updateSun()
+{
+  if (m_globeView != nullptr) {
+    m_globeView->setSunDirection(
+        sunPosition(JulianDate::fromDateTime(m_clock->time())).directionEcef);
+  }
+}
+
 void MainWindow::clockMoved()
 {
+  updateSun();
   // Only the imagery whose time changed is drawn anew: the other layers'
   // providers (and their tiles) stay.
   const LayerStack stack = drawnStack();
@@ -2544,7 +2576,7 @@ MainWindow::builtinVectorDefaults(const QString& nodeId) const
   }
   const LayerDefinition definition = m_layers->layerDefinition(index);
   if (definition.origin != LayerOrigin::Builtin ||
-      definition.type != LayerType::Vector) {
+      definition.type != LayerType::Vector || isNightLayer(nodeId)) {
     return std::nullopt;
   }
   for (const LayerDefinition& builtin : builtinLayerDefinitions()) {
@@ -2580,6 +2612,34 @@ void MainWindow::showVectorProperties(const QString& nodeId)
   m_layers->setLayerDefinition(index, definition);
 }
 
+bool MainWindow::isNightLayer(const QString& nodeId) const
+{
+  const QModelIndex index = m_layers->indexOfId(nodeId);
+  if (!index.isValid() ||
+      m_layers->data(index, LayerTreeModel::IsCollectionRole).toBool()) {
+    return false;
+  }
+  return m_layers->layerDefinition(index)
+             .source.value(QStringLiteral("kind"))
+             .toString() == QLatin1String("night");
+}
+
+void MainWindow::showNightProperties(const QString& nodeId)
+{
+  const QModelIndex index = m_layers->indexOfId(nodeId);
+  if (!isNightLayer(nodeId)) {
+    return;
+  }
+  LayerDefinition definition = m_layers->layerDefinition(index);
+  NightPropertiesDialog dialog(nightSideOpacity(definition),
+                               m_layers->data(index).toString(), this);
+  if (dialog.exec() != QDialog::Accepted) {
+    return;
+  }
+  definition.style.insert(QStringLiteral("nightOpacity"), dialog.opacity());
+  m_layers->setLayerDefinition(index, definition);
+}
+
 std::vector<QAction*> MainWindow::nodeActions(const QModelIndex& index,
                                               QObject* parent)
 {
@@ -2606,6 +2666,13 @@ std::vector<QAction*> MainWindow::nodeActions(const QModelIndex& index,
     properties->setObjectName(QStringLiteral("vectorPropertiesAction"));
     connect(properties, &QAction::triggered, this,
             [this, id]() { showVectorProperties(id); });
+    actions.push_back(properties);
+  }
+  if (isNightLayer(id)) {
+    QAction* properties = new QAction(tr("Properties…"), parent);
+    properties->setObjectName(QStringLiteral("nightPropertiesAction"));
+    connect(properties, &QAction::triggered, this,
+            [this, id]() { showNightProperties(id); });
     actions.push_back(properties);
   }
   if (kmlEntryFeature(id) != nullptr) {
@@ -3572,6 +3639,57 @@ void MainWindow::saveProjectDialog(bool askForPath)
   QString error;
   if (!saveProject(path, &error)) {
     QMessageBox::warning(this, tr("Save Project"), error);
+  }
+}
+
+bool MainWindow::saveImage(const QString& path, QString* errorString)
+{
+  if (m_globeView == nullptr) {
+    if (errorString != nullptr) {
+      *errorString = tr("There is no view to save: OpenGL isn't available.");
+    }
+    return false;
+  }
+  const QImage image = m_globeView->viewImage();
+  if (image.isNull() || !image.save(path, "PNG")) {
+    if (errorString != nullptr) {
+      *errorString = tr("Couldn't save the image to %1.")
+                         .arg(QDir::toNativeSeparators(path));
+    }
+    return false;
+  }
+  return true;
+}
+
+void MainWindow::saveImageDialog()
+{
+  // Offered where the last one went, else in the pictures folder, named
+  // after the time it was taken.
+  QString directory = m_imageDirectory;
+  if (directory.isEmpty()) {
+    directory =
+        QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
+  }
+  // ts-notr: a file name pattern, not text for the user
+  const QString name = QStringLiteral("Terra Soar %1.png")
+                           .arg(QDateTime::currentDateTime().toString(
+                               QStringLiteral("yyyy-MM-dd hh.mm.ss")));
+  QString path = QFileDialog::getSaveFileName(this, tr("Save Image"),
+                                              QDir(directory).filePath(name),
+                                              tr("PNG images (*.png)"));
+  if (path.isEmpty()) {
+    return;
+  }
+  if (!path.endsWith(QLatin1String(".png"), Qt::CaseInsensitive)) {
+    path += QStringLiteral(".png");
+  }
+  m_imageDirectory = QFileInfo(path).absolutePath();
+  QString error;
+  if (saveImage(path, &error)) {
+    statusBar()->showMessage(
+        tr("Saved the image to %1").arg(QDir::toNativeSeparators(path)), 5000);
+  } else {
+    QMessageBox::warning(this, tr("Save Image"), error);
   }
 }
 

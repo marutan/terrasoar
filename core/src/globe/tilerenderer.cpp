@@ -55,6 +55,8 @@ using globe_detail::graticuleBinding;
 using globe_detail::graticuleBlockGlsl;
 using globe_detail::gridLinesGlsl;
 using globe_detail::morphGlsl;
+using globe_detail::nightBlockGlsl;
+using globe_detail::nightDefinesGlsl;
 using globe_detail::offMapGlsl;
 using globe_detail::overlayDepthGlsl;
 using globe_detail::tileBinding;
@@ -304,6 +306,28 @@ void main()
 }
 )";
 
+// The night side on the tiles' own geometry, where the graticule would be:
+// the surface's normal from the fragment's longitude and latitude.
+const char* const tileNightFragmentGlsl = R"(
+in vec2 vLonLatDeg;
+in float vDepthW;
+out vec4 fragColor;
+void main()
+{
+  if (tsOffMap(vLonLatDeg)) {
+    discard;
+  }
+  vec2 r = radians(vLonLatDeg);
+  vec3 n = vec3(cos(r.y) * cos(r.x), cos(r.y) * sin(r.x), sin(r.y));
+  float amount = tsNight(n) * (1.0 - tsMapHaze(vDepthW));
+  if (amount <= 0.0) {
+    discard;
+  }
+  fragColor = nightColor * amount;
+  gl_FragDepth = tsOverlayDepth(vDepthW);
+}
+)";
+
 const char* const compositeVertexGlsl = R"(
 out vec2 vUv;
 void main()
@@ -450,6 +474,19 @@ bool TileRenderer::initialise(QString* errorString)
       {QByteArrayLiteral("Graticule"), graticuleBinding}};
   m_graticuleShader = m_device.createShaderProgram(graticule, errorString);
 
+  ShaderDesc night;
+  night.label = QStringLiteral("tile night");
+  night.vertexSource = vertexSource;
+  night.fragmentSource = QByteArray(frameBlockGlsl) + nightDefinesGlsl() +
+                         nightBlockGlsl + overlayDepthGlsl +
+                         projectionDomainGlsl() + offMapGlsl +
+                         tileNightFragmentGlsl;
+  night.uniformBlocks = {{QByteArrayLiteral("Frame"), frameBinding},
+                         {QByteArrayLiteral("Globe"), globeBinding},
+                         {QByteArrayLiteral("Tile"), tileBinding},
+                         {QByteArrayLiteral("Night"), graticuleBinding}};
+  m_nightShader = m_device.createShaderProgram(night, errorString);
+
   ShaderDesc composite;
   composite.label = QStringLiteral("group composite");
   composite.vertexSource = compositeVertexGlsl;
@@ -458,7 +495,7 @@ bool TileRenderer::initialise(QString* errorString)
       {QByteArrayLiteral("Composite"), compositeBinding}};
   composite.samplers = {{QByteArrayLiteral("groupImage"), 0}};
   m_compositeShader = m_device.createShaderProgram(composite, errorString);
-  if (!m_shader || !m_compositeShader || !m_graticuleShader) {
+  if (!m_shader || !m_compositeShader || !m_graticuleShader || !m_nightShader) {
     return false;
   }
 
@@ -483,6 +520,9 @@ bool TileRenderer::initialise(QString* errorString)
   graticulePipeline.shader = m_graticuleShader.get();
   graticulePipeline.depthWrite = false;
   m_graticulePipeline = m_device.createPipeline(graticulePipeline);
+  PipelineDesc nightPipeline = graticulePipeline;
+  nightPipeline.shader = m_nightShader.get();
+  m_nightPipeline = m_device.createPipeline(nightPipeline);
 
   PipelineDesc compositePipeline;
   compositePipeline.shader = m_compositeShader.get();
@@ -492,6 +532,7 @@ bool TileRenderer::initialise(QString* errorString)
   const std::vector<std::uint16_t> indices =
       tileMeshIndices(m_settings.loader.meshSegments);
   m_indexCount = static_cast<int32_t>(indices.size());
+  m_gridIndexCount = tileMeshGridIndexCount(m_settings.loader.meshSegments);
   m_indices = m_device.createBuffer(BufferType::Index, BufferUsage::Static,
                                     indices.size() * sizeof(std::uint16_t),
                                     indices.data());
@@ -514,9 +555,9 @@ bool TileRenderer::initialise(QString* errorString)
       BufferType::Uniform, BufferUsage::Dynamic, sizeof(Float4), nullptr);
   m_tileUniformStride =
       alignUp(sizeof(TileBlock), m_device.uniformBufferAlignment());
-  if (!m_pipeline || !m_graticulePipeline || !m_compositePipeline ||
-      !m_indices || !m_stripIndices || !m_emptyTexture ||
-      !m_compositeUniforms) {
+  if (!m_pipeline || !m_graticulePipeline || !m_nightPipeline ||
+      !m_compositePipeline || !m_indices || !m_stripIndices ||
+      !m_emptyTexture || !m_compositeUniforms) {
     if (errorString) {
       *errorString = QStringLiteral("tiles: could not create GPU resources");
     }
@@ -1516,7 +1557,7 @@ void TileRenderer::drawLayers(LayerRange layers, bool withBase)
   }
 }
 
-void TileRenderer::drawPlain(const Pipeline& pipeline)
+void TileRenderer::drawPlain(const Pipeline& pipeline, bool withSkirts)
 {
   // The tiles are the surface on the map and in the morph, and on the
   // globe with terrain (raised off the ellipsoid, where the ray-cast
@@ -1527,6 +1568,9 @@ void TileRenderer::drawPlain(const Pipeline& pipeline)
   m_device.setPipeline(pipeline);
   setTileIndexBuffer();
   const std::vector<bool> visible = writeBatchUniforms(LayerRange{0, 0}, true);
+  // Strips have no skirt; the full mesh's grid comes before its skirt.
+  const int32_t indexCount =
+      withSkirts || m_drawStrips ? tileIndexCount() : m_gridIndexCount;
   for (int32_t slot = 0; slot < layersPerDraw; ++slot) {
     m_device.setTexture(slot, *m_emptyTexture);
   }
@@ -1534,7 +1578,7 @@ void TileRenderer::drawPlain(const Pipeline& pipeline)
     m_device.setVertexBuffer(0, *m_drawTiles[t].mesh->vertices, 0);
     m_device.setUniformBuffer(tileBinding, *m_tileUniforms,
                               t * m_tileUniformStride, sizeof(TileBlock));
-    m_device.drawIndexed(tileIndexCount(), 0, 1);
+    m_device.drawIndexed(indexCount, 0, 1);
     ++m_statistics.drawCalls;
   }
 }
@@ -1550,6 +1594,14 @@ void TileRenderer::drawGraticule()
 {
   if (m_graticulePipeline) {
     drawPlain(*m_graticulePipeline);
+  }
+}
+
+void TileRenderer::drawNight()
+{
+  if (m_nightPipeline) {
+    // Without the skirts: one seen edge-on would darken a pixel twice.
+    drawPlain(*m_nightPipeline, false);
   }
 }
 

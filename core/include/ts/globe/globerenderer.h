@@ -264,6 +264,16 @@ public:
    */
   void setSpaceLineTime(double timeS);
 
+  /**
+   * Sets the direction of the Sun from the Earth's centre (a unit vector,
+   * ECEF axes; see sunPosition()), for the night side of day-and-night
+   * layers (VectorLayerDraw::Kind::Night). Cheap: nothing is uploaded.
+   */
+  void setSunDirection(const Vec3& directionEcef);
+
+  /** Returns the Sun's direction set. */
+  const Vec3& sunDirection() const { return m_sunDirection; }
+
   /** Returns how many line segments the last frame drew. */
   int32_t spaceSegmentsDrawn() const;
 
@@ -378,6 +388,7 @@ private:
   std::vector<std::size_t> writeGraticuleUniforms(double fade,
                                                   double devicePixelRatio);
   void drawGraticule(std::size_t index);
+  void drawNight(std::size_t index);
 
   RenderDevice& m_device;
   std::unique_ptr<Resources> m_resources;
@@ -400,6 +411,8 @@ private:
   int64_t m_spaceLineUploads = 0;
   /** The time timed lines are drawn up to (setSpaceLineTime()). */
   double m_spaceLineTimeS = 0.0;
+  /** Towards the Sun (ECEF); over 0° N 0° E until set. */
+  Vec3 m_sunDirection{1.0, 0.0, 0.0};
   /** The time their float times count from (chosen at upload). */
   double m_spaceLineOriginS = 0.0;
   bool m_markersDirty = true;

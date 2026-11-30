@@ -193,6 +193,7 @@ private:
   QCheckBox* m_labels;
   QCheckBox* m_labelSpeed;
   QCheckBox* m_labelDestination;
+  QSpinBox* m_labelSize;
   QSpinBox* m_courseVector;
   QComboBox* m_trailMode;
   QDoubleSpinBox* m_trailSpan;

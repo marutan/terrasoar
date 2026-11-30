@@ -47,7 +47,7 @@ constexpr std::array<std::pair<LayerOrigin, const char*>, 3> originNames = {{
 }};
 
 /** Names of the built-in definitions, for lupdate; translated on load. */
-constexpr std::array<const char*, 7> builtinNames = {
+constexpr std::array<const char*, 8> builtinNames = {
     QT_TRANSLATE_NOOP("ts::BuiltinLayers", "Blue Marble"),
     QT_TRANSLATE_NOOP("ts::BuiltinLayers", "Shoreline"),
     QT_TRANSLATE_NOOP("ts::BuiltinLayers", "Land"),
@@ -55,6 +55,7 @@ constexpr std::array<const char*, 7> builtinNames = {
     QT_TRANSLATE_NOOP("ts::BuiltinLayers", "Checkerboard"),
     QT_TRANSLATE_NOOP("ts::BuiltinLayers", "White, 50 %"),
     QT_TRANSLATE_NOOP("ts::BuiltinLayers", "Terrain"),
+    QT_TRANSLATE_NOOP("ts::BuiltinLayers", "Day and Night"),
 };
 
 /** The built-in definitions, in the same JSON as catalogues and projects. */
@@ -85,7 +86,11 @@ const char* const builtinJson = R"([
   { "id": "builtin:terrain", "origin": "builtin", "type": "elevation",
     "name": "Terrain",
     "source": { "kind": "basepack", "dataset": "elevation" },
-    "style": { "exaggeration": 1 } }
+    "style": { "exaggeration": 1 } },
+  { "id": "builtin:night", "origin": "builtin", "type": "vector",
+    "name": "Day and Night",
+    "source": { "kind": "night" },
+    "style": { "nightOpacity": 0.6 } }
 ])";
 
 std::optional<LayerDefinition> fail(QString* errorString,

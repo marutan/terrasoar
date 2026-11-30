@@ -99,8 +99,9 @@ time (**Now**) to see them where they are.
 
 Right-click the layer and choose **Aircraft Layer Properties…**:
 
-- **Colour** and **size** of the aircraft, **labels** (with altitudes,
-  with speeds), and **lines down to the ground**.
+- **Colour** and **marker size** of the aircraft, **labels** (with
+  altitudes, with speeds) and their **text size** (50 % to 400 % of the
+  program's normal text), and **lines down to the ground**.
 - **Gone after no reports for**: when an aircraft stops being drawn.
 - **Trails**: **Off**, **a time span before the clock** (the last 10
   minutes by default), or **all the data up to the clock**. Trails move

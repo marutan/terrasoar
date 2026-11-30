@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -34,12 +35,15 @@
 #include <QColor>
 #include <QComboBox>
 #include <QDataStream>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDirIterator>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFont>
 #include <QFontMetrics>
+#include <QImage>
 #include <QJsonArray>
 #include <QLabel>
 #include <QLineEdit>
@@ -50,6 +54,7 @@
 #include <QMetaEnum>
 #include <QMouseEvent>
 #include <QNetworkProxy>
+#include <QPainter>
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QPointer>
@@ -87,6 +92,7 @@
 #include "addxyzdialog.h"
 #include "adsbdialogs.h"
 #include "aircraftlayers.h"
+#include "aircraftpropertiesdialog.h"
 #include "aircraftwindows.h"
 #include "aisdialogs.h"
 #include "appsettings.h"
@@ -100,6 +106,7 @@
 #include "kmlexport.h"
 #include "kmllinks.h"
 #include "kmlpropertiesdialog.h"
+#include "labelimage.h"
 #include "layertreedock.h"
 #include "mainwindow.h"
 #include "mockhttpserver.h"
@@ -109,6 +116,7 @@
 #include "mockwmts.h"
 #include "navigationoverlay.h"
 #include "newregiondialog.h"
+#include "nightpropertiesdialog.h"
 #include "offlineregionmanager.h"
 #include "offlineregionsdialog.h"
 #include "packmanager.h"
@@ -117,6 +125,7 @@
 #include "satelliteinfowindow.h"
 #include "satellitelayers.h"
 #include "satellitelistdialog.h"
+#include "satellitepropertiesdialog.h"
 #include "themecolours.h"
 #include "timebar.h"
 #include "timemodebox.h"
@@ -128,12 +137,15 @@
 #include "ts/kml/kmlfeatureprovider.h"
 #include "ts/kml/kmlreader.h"
 #include "ts/kml/kmlwriter.h"
+#include "ts/layers/layerdefinition.h"
 #include "ts/layers/layertreemodel.h"
 #include "ts/network/networkclient.h"
 #include "ts/network/regiontilesource.h"
 #include "ts/network/tilediskcache.h"
 #include "ts/orbits/elementsource.h"
+#include "ts/orbits/orbitalelements.h"
 #include "ts/orbits/satellitelayer.h"
+#include "ts/orbits/sun.h"
 #include "ts/packs/packmanifest.h"
 #include "ts/projection/projection.h"
 #include "ts/providers/geopackagefeatureprovider.h"
@@ -1979,6 +1991,78 @@ private slots:
     }
   }
 
+  void navigationMoveUpDown()
+  {
+    // Space and C, and the Move up and Move down controls, raise and lower
+    // the eye straight up and down; the two controls sit under the tilt
+    // arc without covering another.
+    ts::MainWindow window;
+    window.resize(1200, 900);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    ts::GlobeView* globe = globeOf(window);
+    if (globe == nullptr) {
+      QSKIP("No OpenGL view on this platform.");
+    }
+    ts::NavigationOverlay* overlay = globe->navigationOverlay();
+    QWidget* up = overlay->control(QStringLiteral("navigationMoveUp"));
+    QWidget* down = overlay->control(QStringLiteral("navigationMoveDown"));
+    if (up == nullptr || down == nullptr) {
+      QFAIL("no Move up or Move down control");
+    }
+    QVERIFY(up->toolTip().contains(QLatin1String("(Space)")));
+    QVERIFY(down->toolTip().contains(QLatin1String("(C)")));
+    const std::vector<QWidget*> controls = overlay->controls();
+    for (std::size_t i = 0; i < controls.size(); ++i) {
+      QVERIFY2(overlay->rect().contains(controls[i]->geometry()),
+               qPrintable(controls[i]->objectName()));
+      for (std::size_t j = i + 1; j < controls.size(); ++j) {
+        QVERIFY2(!controls[i]->geometry().intersects(controls[j]->geometry()),
+                 qPrintable(controls[i]->objectName() + QLatin1Char(' ') +
+                            controls[j]->objectName()));
+      }
+    }
+    const ts::Camera& camera = globe->controller().camera();
+    const ts::CameraPose start{40.0, 10.0, 2.0e6, 0.0, 0.0};
+    globe->setPose(start);
+    const std::function<bool(const std::function<bool()>&)> eventually =
+        [](const std::function<bool()>& condition) {
+          return QTest::qWaitFor(condition, 10000);
+        };
+    // A click: twice as high, then back.
+    QTest::mouseClick(up, Qt::LeftButton);
+    QVERIFY(eventually([&]() {
+      return !globe->controller().isAnimating() &&
+             std::abs(camera.pose().rangeM / start.rangeM - 2.0) < 1e-6;
+    }));
+    QTest::mouseClick(down, Qt::LeftButton);
+    QVERIFY(eventually([&]() {
+      return !globe->controller().isAnimating() &&
+             std::abs(camera.pose().rangeM / start.rangeM - 1.0) < 1e-6;
+    }));
+    // Tilted, a click up moves the target ahead along the heading (north).
+    const ts::CameraPose tilted{40.0, 10.0, 2.0e5, 0.0, 60.0};
+    globe->setPose(tilted);
+    QTest::mouseClick(up, Qt::LeftButton);
+    QVERIFY(eventually([&]() {
+      return !globe->controller().isAnimating() &&
+             camera.pose().targetLatDeg > tilted.targetLatDeg + 1.0;
+    }));
+    QCOMPARE(camera.pose().tiltDeg, 60.0);
+    // Space held: up; C held: down.
+    globe->setPose(start);
+    globe->setFocus();
+    QTest::keyPress(globe, Qt::Key_Space);
+    QVERIFY(eventually(
+        [&]() { return camera.pose().rangeM > 1.2 * start.rangeM; }));
+    QTest::keyRelease(globe, Qt::Key_Space);
+    const double highM = camera.pose().rangeM;
+    QTest::keyPress(globe, Qt::Key_C);
+    QVERIFY(eventually([&]() { return camera.pose().rangeM < 0.8 * highM; }));
+    QTest::keyRelease(globe, Qt::Key_C);
+    QVERIFY(eventually([&]() { return !globe->controller().isAnimating(); }));
+  }
+
   void navigationControlsContrast()
   {
     // On any background (white, black, grey, desert, cloud, a pale map,
@@ -3545,6 +3629,8 @@ private slots:
     view->setPose(ts::CameraPose{52.4862, -1.8904, 400000.0, 0.0, 0.0});
     QVERIFY(QTest::qWaitFor([&]() { return view->billboardsDrawn() >= 1; }));
     QVERIFY(view->labelsDrawn() >= 1);
+    // Each label drawn once into an image, kept for the next frames.
+    QVERIFY(view->labelImagesKept() >= view->labelsDrawn());
     // From the other side of the Earth they are hidden.
     view->setPose(ts::CameraPose{-52.0, 178.0, 400000.0, 0.0, 0.0});
     QVERIFY(QTest::qWaitFor([&]() { return view->billboardsDrawn() == 0; }));
@@ -6418,6 +6504,358 @@ private slots:
       QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
       QCoreApplication::processEvents();
     }
+  }
+  void saveImage()
+  {
+    // File → Save Image: the globe or map as drawn, at the screen's
+    // resolution, to a PNG; not the navigation controls over it.
+    ts::MainWindow window;
+    window.resize(1000, 700);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QMenu* file = window.findChild<QMenu*>(QStringLiteral("fileMenu"));
+    if (file == nullptr) {
+      QFAIL("no File menu");
+    }
+    QAction* action = nullptr;
+    for (QAction* entry : file->actions()) {
+      if (entry->objectName() == QLatin1String("saveImageAction")) {
+        action = entry;
+      }
+    }
+    if (action == nullptr) {
+      QFAIL("no Save Image in the File menu");
+    }
+    ts::GlobeView* globe = globeOf(window);
+    if (globe == nullptr) {
+      QVERIFY(!action->isEnabled());
+      QString error;
+      QVERIFY(!window.saveImage(QStringLiteral("unused.png"), &error));
+      QVERIFY(!error.isEmpty());
+      return;
+    }
+    QVERIFY(action->isEnabled());
+    globe->setPose(ts::CameraPose{20.0, 10.0, 2.0e7, 0.0, 0.0});
+    QVERIFY(QTest::qWaitFor(
+        [&]() { return !globe->controller().isAnimating(); }, 10000));
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("view.png"));
+    QString error;
+    QVERIFY2(window.saveImage(path, &error), qPrintable(error));
+    QImage saved(path);
+    QVERIFY(!saved.isNull());
+    QCOMPARE(saved.size(), globe->size() * globe->devicePixelRatioF());
+    QVERIFY(!saved.hasAlphaChannel());
+    // The globe is in it (many colours, the middle not the sky's), and the
+    // top-right corner, where the navigation controls are, shows the sky:
+    // the controls aren't in it.
+    const QImage rgb = saved.convertToFormat(QImage::Format_RGB32);
+    std::set<QRgb> colours;
+    for (int32_t y = 0; y < rgb.height(); y += 4) {
+      for (int32_t x = 0; x < rgb.width(); x += 4) {
+        colours.insert(rgb.pixel(x, y));
+      }
+    }
+    QVERIFY(colours.size() > 20);
+    const QRgb sky = rgb.pixel(2, 2);
+    QVERIFY(rgb.pixel(rgb.width() / 2, rgb.height() / 2) != sky);
+    QWidget* compass = globe->navigationOverlay()->control(
+        QStringLiteral("navigationCompass"));
+    if (compass == nullptr) {
+      QFAIL("no compass");
+    }
+    const QPoint compassCentre =
+        compass->mapTo(globe, compass->rect().center()) *
+        globe->devicePixelRatioF();
+    QCOMPARE(rgb.pixel(compassCentre), sky);
+    // A folder that isn't there: a message, nothing saved.
+    QVERIFY(!window.saveImage(dir.filePath(QStringLiteral("none/view.png")),
+                              &error));
+    QVERIFY(error.contains(QLatin1String("view.png")));
+  }
+
+  void dayAndNightLayer()
+  {
+    // The Day and Night layer: offered in Add Layer, drawn as the night
+    // side with the Sun where the program's clock puts it, following the
+    // clock; its Properties set how dark the night is.
+    ts::MainWindow window;
+    ts::LayerTreeModel* model = window.layerModel();
+    std::optional<ts::LayerDefinition> builtin;
+    for (const ts::LayerDefinition& definition :
+         ts::builtinLayerDefinitions()) {
+      if (definition.id == QLatin1String("builtin:night")) {
+        builtin = definition;
+      }
+    }
+    if (!builtin) {
+      QFAIL("no Day and Night layer");
+    }
+    QCOMPARE(builtin->name, QStringLiteral("Day and Night"));
+    QCOMPARE(ts::nightSideOpacity(*builtin), 0.6);
+    const QModelIndex index = model->addLayer(*builtin);
+    const QString nodeId =
+        model->data(index, ts::LayerTreeModel::NodeIdRole).toString();
+    // Its menu has Properties… (its own, not the line and fill dialog).
+    ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();
+    QMenu* menu = dock->contextMenu(model->indexOfId(nodeId));
+    if (menu == nullptr) {
+      QFAIL("no menu");
+    }
+    QVERIFY(menu->findChild<QAction*>(QStringLiteral("nightPropertiesAction")));
+    QVERIFY(
+        !menu->findChild<QAction*>(QStringLiteral("vectorPropertiesAction")));
+    ts::GlobeView* globe = globeOf(window);
+    if (globe != nullptr) {
+      // Shown, the clock ticks for it (without a view nothing is drawn, so
+      // nothing needs the ticks).
+      QVERIFY(
+          QTest::qWaitFor([&]() { return window.clock()->isTicking(); }, 5000));
+      const std::vector<ts::VectorLayerDraw>& draws = globe->vectorDraws();
+      QVERIFY(std::any_of(
+          draws.begin(), draws.end(), [](const ts::VectorLayerDraw& draw) {
+            return draw.kind == ts::VectorLayerDraw::Kind::Night &&
+                   draw.nightOpacity == 0.6;
+          }));
+      // The Sun where the clock puts it, and where it moves it.
+      for (const QDateTime& time :
+           {QDateTime(QDate(2026, 6, 21), QTime(12, 0), QTimeZone::utc()),
+            QDateTime(QDate(2026, 12, 21), QTime(0, 0), QTimeZone::utc())}) {
+        window.clock()->setTime(time);
+        const ts::Vec3 expected =
+            ts::sunPosition(ts::JulianDate::fromDateTime(time)).directionEcef;
+        QVERIFY(QTest::qWaitFor(
+            [&]() {
+              return ts::length(globe->sunDirection() - expected) < 1e-6;
+            },
+            5000));
+      }
+    }
+    // A darker night, as the Properties dialog sets it.
+    ts::LayerDefinition definition = model->layerDefinition(index);
+    definition.style.insert(QStringLiteral("nightOpacity"), 0.85);
+    model->setLayerDefinition(index, definition);
+    if (globe != nullptr) {
+      QVERIFY(QTest::qWaitFor(
+          [&]() {
+            const std::vector<ts::VectorLayerDraw>& draws =
+                globe->vectorDraws();
+            return std::any_of(
+                draws.begin(), draws.end(),
+                [](const ts::VectorLayerDraw& draw) {
+                  return draw.kind == ts::VectorLayerDraw::Kind::Night &&
+                         std::abs(draw.nightOpacity - 0.85) < 1e-9;
+                });
+          },
+          5000));
+    }
+    // Hidden, the clock no longer ticks for it.
+    model->setData(index, Qt::Unchecked, Qt::CheckStateRole);
+    QVERIFY(
+        QTest::qWaitFor([&]() { return !window.clock()->isTicking(); }, 5000));
+    // The dialog: the opacity in per cent, Restore Defaults back to 60 %.
+    ts::NightPropertiesDialog dialog(0.85, QStringLiteral("Day and Night"),
+                                     nullptr);
+    QSpinBox* opacity =
+        dialog.findChild<QSpinBox*>(QStringLiteral("nightOpacity"));
+    if (opacity == nullptr) {
+      QFAIL("no opacity box");
+    }
+    QCOMPARE(opacity->value(), 85);
+    opacity->setValue(30);
+    QCOMPARE(dialog.opacity(), 0.3);
+    QDialogButtonBox* buttons = dialog.findChild<QDialogButtonBox*>();
+    if (buttons == nullptr) {
+      QFAIL("no buttons");
+    }
+    buttons->button(QDialogButtonBox::RestoreDefaults)->click();
+    QCOMPARE(dialog.opacity(), 0.6);
+  }
+
+  void trackLabelTextSize()
+  {
+    // Satellite, ship and aircraft layers each have a text size for their
+    // labels, beside the marker size: the Properties dialogs show and set
+    // it, and the labels drawn follow it.
+    {
+      ts::SatelliteStyle style;
+      style.labelScale = 1.5;
+      ts::SatellitePropertiesDialog dialog(style, QStringLiteral("S"), nullptr);
+      QSpinBox* size = dialog.findChild<QSpinBox*>(QStringLiteral("labelSize"));
+      if (size == nullptr) {
+        QFAIL("no satellite text size");
+      }
+      QCOMPARE(size->value(), 150);
+      size->setValue(200);
+      QCOMPARE(dialog.style().labelScale, 2.0);
+    }
+    {
+      ts::VesselStyle style;
+      style.labelScale = 0.5;
+      ts::VesselPropertiesDialog dialog(style, QStringLiteral("V"), nullptr,
+                                        nullptr);
+      QSpinBox* size = dialog.findChild<QSpinBox*>(QStringLiteral("labelSize"));
+      if (size == nullptr) {
+        QFAIL("no ship text size");
+      }
+      QCOMPARE(size->value(), 50);
+      size->setValue(120);
+      QCOMPARE(dialog.style().labelScale, 1.2);
+    }
+    {
+      ts::AircraftStyle style;
+      ts::AircraftPropertiesDialog dialog(style, QStringLiteral("A"), nullptr,
+                                          nullptr);
+      QSpinBox* size = dialog.findChild<QSpinBox*>(QStringLiteral("labelSize"));
+      if (size == nullptr) {
+        QFAIL("no aircraft text size");
+      }
+      QCOMPARE(size->value(), 100);
+      size->setValue(300);
+      QCOMPARE(dialog.style().labelScale, 3.0);
+    }
+    // The labels drawn: aircraft at 0.85 of the normal text by default,
+    // twice that at 200 %.
+    ts::MainWindow window;
+    QString error;
+    QVERIFY2(
+        window.openFile(QStringLiteral(TS_TEST_DATA_DIR
+                                       "/../adsb/data/flights-aircraft.jsonl"),
+                        &error),
+        qPrintable(error));
+    ts::AircraftLayers* aircraft = window.aircraft();
+    QVERIFY(QTest::qWaitFor([&]() { return aircraft->labels().size() == 3; },
+                            10000));
+    QCOMPARE(aircraft->labels().front().labelScale, 0.85);
+    const QModelIndex index = window.layerModel()->index(0, 0);
+    ts::LayerDefinition definition =
+        window.layerModel()->layerDefinition(index);
+    ts::AircraftStyle style = ts::AircraftStyle::fromJson(definition.style);
+    style.labelScale = 2.0;
+    definition.style = style.toJson();
+    window.layerModel()->setLayerDefinition(index, definition);
+    QVERIFY(QTest::qWaitFor(
+        [&]() {
+          return aircraft->labels().size() == 3 &&
+                 std::all_of(aircraft->labels().begin(),
+                             aircraft->labels().end(),
+                             [](const ts::BillboardDraw& label) {
+                               return std::abs(label.labelScale - 1.7) < 1e-9;
+                             });
+        },
+        5000));
+  }
+
+  void labelImageWhole()
+  {
+    // A label's text is copied whole, antialiased by the raster engine:
+    // the OpenGL engine drew it as a path, losing pixels from thin strokes.
+    QFont font = QApplication::font();
+    font.setPointSizeF(16.0); // large enough for wholly covered pixels
+    const QString text = QStringLiteral("Il1 10,825 ft");
+    const QColor colour(255, 230, 120);
+    const ts::LabelImage label = ts::renderLabelImage(text, font, colour, 1.0);
+    QVERIFY(!label.image.isNull());
+    QCOMPARE(label.image.devicePixelRatio(), 1.0);
+    // The same text drawn plainly by the raster engine, at the same place.
+    QImage plain(label.image.size(), QImage::Format_Alpha8);
+    plain.fill(0);
+    {
+      QPainter painter(&plain);
+      painter.setFont(font);
+      painter.setPen(Qt::black);
+      painter.drawText(label.origin, text);
+    }
+    int32_t solid = 0;
+    int32_t haloed = 0;
+    for (int32_t y = 0; y < plain.height(); ++y) {
+      for (int32_t x = 0; x < plain.width(); ++x) {
+        const int32_t coverage = plain.constScanLine(y)[x];
+        const QColor got = QColor::fromRgba(label.image.pixel(x, y));
+        if (coverage == 255) {
+          // Every pixel the text covers is the label's colour.
+          ++solid;
+          QVERIFY2(got.alpha() == 255 && std::abs(got.red() - 255) <= 2 &&
+                       std::abs(got.green() - 230) <= 2 &&
+                       std::abs(got.blue() - 120) <= 2,
+                   qPrintable(QStringLiteral("(%1, %2)").arg(x).arg(y)));
+        } else if (coverage == 0 && got.alpha() > 0) {
+          // Around it, the dark halo.
+          ++haloed;
+          QVERIFY(got.red() < 40 && got.green() < 40 && got.blue() < 40);
+        }
+      }
+    }
+    QVERIFY(solid > 20);
+    QVERIFY(haloed > solid);
+    // Next to each covered pixel, the halo is solid.
+    for (int32_t y = 1; y + 1 < plain.height(); ++y) {
+      for (int32_t x = 1; x + 1 < plain.width(); ++x) {
+        if (plain.constScanLine(y)[x] == 255) {
+          QVERIFY(qAlpha(label.image.pixel(x - 1, y)) >= 160);
+          QVERIFY(qAlpha(label.image.pixel(x + 1, y)) >= 160);
+        }
+      }
+    }
+    // Clear of the edges: nothing drawn in the outer pixels.
+    for (int32_t y = 0; y < label.image.height(); ++y) {
+      QCOMPARE(qAlpha(label.image.pixel(0, y)), 0);
+      QCOMPARE(qAlpha(label.image.pixel(label.image.width() - 1, y)), 0);
+    }
+    // A transparent colour: no text and no halo.
+    const ts::LabelImage clear =
+        ts::renderLabelImage(text, font, QColor(255, 255, 255, 0), 1.0);
+    for (int32_t y = 0; y < clear.image.height(); ++y) {
+      for (int32_t x = 0; x < clear.image.width(); ++x) {
+        QCOMPARE(qAlpha(clear.image.pixel(x, y)), 0);
+      }
+    }
+    // For a high-density screen: twice the pixels, the same logical size,
+    // the origin on whole device pixels.
+    const ts::LabelImage sharp = ts::renderLabelImage(text, font, colour, 2.0);
+    QCOMPARE(sharp.image.devicePixelRatio(), 2.0);
+    QVERIFY(std::abs(sharp.image.width() - 2 * label.image.width()) <= 4);
+    QCOMPARE(sharp.origin.x() * 2.0, std::round(sharp.origin.x() * 2.0));
+    QCOMPARE(sharp.origin.y() * 2.0, std::round(sharp.origin.y() * 2.0));
+  }
+
+  void labelImageCache()
+  {
+    ts::LabelImageCache cache;
+    const QFont font = QApplication::font();
+    const QColor white(255, 255, 255);
+    const qint64 first =
+        cache.image(QStringLiteral("BAW1"), font, white, 1.0).image.cacheKey();
+    // The same label again: the image kept.
+    QCOMPARE(
+        cache.image(QStringLiteral("BAW1"), font, white, 1.0).image.cacheKey(),
+        first);
+    QCOMPARE(cache.size(), 1);
+    // Any change makes another: text, colour, size or pixel ratio.
+    cache.image(QStringLiteral("BAW2"), font, white, 1.0);
+    cache.image(QStringLiteral("BAW1"), font, QColor(255, 0, 0), 1.0);
+    QFont larger = font;
+    larger.setPointSizeF(font.pointSizeF() * 2.0);
+    cache.image(QStringLiteral("BAW1"), larger, white, 1.0);
+    cache.image(QStringLiteral("BAW1"), font, white, 2.0);
+    QCOMPARE(cache.size(), 5);
+    // One label still drawn each frame; the rest dropped after a while.
+    for (uint64_t frame = 0; frame < ts::LabelImageCache::keepFrames + 64;
+         ++frame) {
+      cache.endFrame();
+      cache.image(QStringLiteral("BAW1"), font, white, 1.0);
+    }
+    QCOMPARE(cache.size(), 1);
+    QCOMPARE(
+        cache.image(QStringLiteral("BAW1"), font, white, 1.0).image.cacheKey(),
+        first);
+    // Past the most kept, the unused go at the next frame.
+    for (int32_t i = 0; i <= ts::LabelImageCache::mostImages; ++i) {
+      cache.image(QString::number(i), font, white, 1.0);
+    }
+    cache.endFrame();
+    cache.endFrame();
+    QCOMPARE(cache.size(), 0);
   }
 };
 

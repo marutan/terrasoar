@@ -54,6 +54,8 @@ using globe_detail::globeBlockGlsl;
 using globe_detail::graticuleBinding;
 using globe_detail::graticuleBlockGlsl;
 using globe_detail::gridLinesGlsl;
+using globe_detail::nightBlockGlsl;
+using globe_detail::nightDefinesGlsl;
 
 /** One marker instance in the vertex buffer. */
 struct MarkerInstance {
@@ -239,7 +241,23 @@ void main()
 }
 )";
 
-/** Uniform block "Graticule" (std140). */
+// The night side on the ray-cast globe: darker where the Sun is below the
+// horizon (the Night block's tsNight()).
+const char* const nightFragmentGlsl = R"(
+out vec4 fragColor;
+void main()
+{
+  SurfaceHit hit = traceSurface();
+  float amount = tsNight(hit.n) * hit.coverage;
+  if (amount <= 0.0) {
+    discard;
+  }
+  fragColor = nightColor * amount;
+}
+)";
+
+/** Uniform block "Graticule" (std140); the "Night" block is laid out the
+ *  same way (its colour, then the Sun's direction). */
 struct GraticuleBlock {
   Float4 color{};
   Float4 params{};
@@ -633,6 +651,8 @@ struct GlobeRenderer::Resources {
   std::unique_ptr<Pipeline> skyPipeline;
   std::unique_ptr<ShaderProgram> graticuleShader;
   std::unique_ptr<Pipeline> graticulePipeline;
+  std::unique_ptr<ShaderProgram> nightShader;
+  std::unique_ptr<Pipeline> nightPipeline;
   std::unique_ptr<GpuBuffer> graticuleUniforms;
   std::size_t graticuleStride = 0;
   std::size_t graticuleCapacity = 0;
@@ -711,6 +731,17 @@ bool GlobeRenderer::initialise(QString* errorString)
       {QByteArrayLiteral("Graticule"), graticuleBinding}};
   r->graticuleShader = m_device.createShaderProgram(graticule, errorString);
 
+  ShaderDesc night;
+  night.label = QStringLiteral("night");
+  night.vertexSource = globe.vertexSource;
+  night.fragmentSource = QByteArray(frameBlockGlsl) + globeBlockGlsl +
+                         nightDefinesGlsl() + nightBlockGlsl + gridLinesGlsl +
+                         traceGlsl + nightFragmentGlsl;
+  night.uniformBlocks = {{QByteArrayLiteral("Frame"), frameBinding},
+                         {QByteArrayLiteral("Globe"), globeBinding},
+                         {QByteArrayLiteral("Night"), graticuleBinding}};
+  r->nightShader = m_device.createShaderProgram(night, errorString);
+
   ShaderDesc marker;
   marker.label = QStringLiteral("marker");
   marker.vertexSource = QByteArray(frameBlockGlsl) + markerVertexGlsl;
@@ -723,8 +754,8 @@ bool GlobeRenderer::initialise(QString* errorString)
   line.fragmentSource = QByteArray(frameBlockGlsl) + lineFragmentGlsl;
   line.uniformBlocks = {{QByteArrayLiteral("Frame"), frameBinding}};
   r->lineShader = m_device.createShaderProgram(line, errorString);
-  if (!r->globeShader || !r->graticuleShader || !r->markerShader ||
-      !r->lineShader || !r->skyShader) {
+  if (!r->globeShader || !r->graticuleShader || !r->nightShader ||
+      !r->markerShader || !r->lineShader || !r->skyShader) {
     return false;
   }
 
@@ -732,6 +763,9 @@ bool GlobeRenderer::initialise(QString* errorString)
   graticulePipeline.shader = r->graticuleShader.get();
   graticulePipeline.blend = BlendMode::PremultipliedAlpha;
   r->graticulePipeline = m_device.createPipeline(graticulePipeline);
+  PipelineDesc nightPipeline = graticulePipeline;
+  nightPipeline.shader = r->nightShader.get();
+  r->nightPipeline = m_device.createPipeline(nightPipeline);
   r->graticuleStride =
       alignUp(sizeof(GraticuleBlock), m_device.uniformBufferAlignment());
 
@@ -894,6 +928,14 @@ void GlobeRenderer::setSpaceLines(std::vector<SpaceLine> lines, int32_t group)
       static_cast<std::size_t>(std::clamp(group, 0, spaceLineGroups - 1)));
   g.lines = std::move(lines);
   g.dirty = true;
+}
+
+void GlobeRenderer::setSunDirection(const Vec3& directionEcef)
+{
+  const double norm = length(directionEcef);
+  if (norm > 0.0) {
+    m_sunDirection = directionEcef * (1.0 / norm);
+  }
 }
 
 void GlobeRenderer::setSpaceLineTime(double timeS)
@@ -1306,6 +1348,16 @@ GlobeRenderer::writeGraticuleUniforms(double fade, double devicePixelRatio)
   std::vector<std::size_t> indices(m_vectorLayers.size(), 0);
   for (std::size_t i = 0; i < m_vectorLayers.size(); ++i) {
     const VectorLayerDraw& layer = m_vectorLayers[i];
+    if (layer.kind == VectorLayerDraw::Kind::Night) {
+      // Black at the night side's opacity, then the Sun's direction.
+      indices[i] = graticules.size();
+      graticules.push_back(
+          GraticuleBlock{{0.0F, 0.0F, 0.0F,
+                          static_cast<float>(std::clamp(
+                              layer.nightOpacity * layer.alpha, 0.0, 1.0))},
+                         float4(m_sunDirection, 0.0)});
+      continue;
+    }
     if (layer.kind != VectorLayerDraw::Kind::Graticule) {
       continue;
     }
@@ -1349,6 +1401,25 @@ void GlobeRenderer::drawGraticule(std::size_t index)
   m_device.setUniformBuffer(graticuleBinding, *r.graticuleUniforms,
                             index * r.graticuleStride, sizeof(GraticuleBlock));
   m_device.draw(3, 0, 1);
+}
+
+void GlobeRenderer::drawNight(std::size_t index)
+{
+  const Resources& r = *m_resources;
+  if (!r.graticuleUniforms) {
+    return;
+  }
+  m_device.setUniformBuffer(graticuleBinding, *r.graticuleUniforms,
+                            index * r.graticuleStride, sizeof(GraticuleBlock));
+  if (m_morph > 0.0 || terrainShown()) {
+    // Not the ellipsoid: on the tiles, wherever they are now.
+    m_tiles->drawNight();
+    return;
+  }
+  if (r.nightPipeline) {
+    m_device.setPipeline(*r.nightPipeline);
+    m_device.draw(3, 0, 1);
+  }
 }
 
 void GlobeRenderer::setElevationProvider(
@@ -1527,6 +1598,8 @@ void GlobeRenderer::render(const Camera& camera, const PassDesc& pass,
   for (std::size_t i = 0; i < m_vectorLayers.size(); ++i) {
     if (m_vectorLayers[i].kind == VectorLayerDraw::Kind::Graticule) {
       drawGraticule(graticuleIndex[i]);
+    } else if (m_vectorLayers[i].kind == VectorLayerDraw::Kind::Night) {
+      drawNight(graticuleIndex[i]);
     } else if (m_vectors) {
       m_vectors->drawLayer(i);
     }

@@ -146,7 +146,13 @@ the map, and a tilted one is not at one distance:
 - *What is in view*: `Camera::mapFrame()` gives the view's footprint on
   the map's plane, a convex polygon in map metres: a 24-sided polygon
   drawn round the circle within the far limit, cut by the four side planes
-  of the view. A tile is kept if its rectangle on the map (in any copy of
+  of the view. With the terrain shown in relief, the terrain can rise
+  towards the eye, so ground in front of where the bottom of the view meets
+  the plane can be in sight. The polygon is then the convex hull of the
+  view's cut through the plane, its cut through the plane raised to the
+  highest relief (`TileSelectionSettings::terrainHeightM` times
+  `Camera::mapReliefForTilt()`), and the eye's foot when the eye is below
+  that height. A tile is kept if its rectangle on the map (in any copy of
   the world, or its part in the domain) meets the polygon, by separating
   axes.
 - *The far limit* (`Camera::mapFarLimitM()`): a plane has no horizon of

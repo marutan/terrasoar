@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <limits>
 #include <utility>
+#include <vector>
 
 #include "ts/geo/ellipsoid.h"
 #include "ts/geo/wgs84.h"
@@ -144,6 +145,46 @@ MapPoint MapFrame::offsetOf(MapPoint point) const
   }
   return MapPoint{dx, point.yM - centreYM};
 }
+
+namespace
+{
+
+/** Twice the signed area of o, a, b: positive turning anticlockwise. */
+double turn(MapPoint o, MapPoint a, MapPoint b)
+{
+  return (a.xM - o.xM) * (b.yM - o.yM) - (a.yM - o.yM) * (b.xM - o.xM);
+}
+
+/** Returns the convex hull of @p points, anticlockwise (Andrew's chain). */
+std::vector<MapPoint> convexHull(std::vector<MapPoint> points)
+{
+  std::sort(points.begin(), points.end(), [](MapPoint a, MapPoint b) {
+    return a.xM < b.xM || (a.xM == b.xM && a.yM < b.yM);
+  });
+  if (points.size() < 3) {
+    return points;
+  }
+  std::vector<MapPoint> hull(2 * points.size());
+  std::size_t k = 0;
+  for (const MapPoint& p : points) {
+    while (k >= 2 && turn(hull.at(k - 2), hull.at(k - 1), p) <= 0.0) {
+      --k;
+    }
+    hull.at(k++) = p;
+  }
+  const std::size_t lower = k + 1;
+  for (std::size_t i = points.size() - 1; i-- > 0;) {
+    const MapPoint& p = points.at(i);
+    while (k >= lower && turn(hull.at(k - 2), hull.at(k - 1), p) <= 0.0) {
+      --k;
+    }
+    hull.at(k++) = p;
+  }
+  hull.resize(k - 1);
+  return hull;
+}
+
+} // namespace
 
 double MapFrame::distanceToEyeM(const MapRect& offsets) const
 {
@@ -265,7 +306,7 @@ double Camera::mapRangeLimitM(double latDeg, double lonDeg) const
                                bounds.heightM() / tanHalfFovY()));
 }
 
-MapFrame Camera::mapFrame() const
+MapFrame Camera::mapFrame(double terrainHeightM) const
 {
   MapFrame frame;
   frame.projection = m_projection;
@@ -284,7 +325,7 @@ MapFrame Camera::mapFrame() const
       m_projection->repeats() ? m_projection->bounds().widthM() : 0.0;
   frame.viewHalfXM = frame.halfWidthM;
   if (isMapTurnedOrTilted()) {
-    addFootprint(frame);
+    addFootprint(frame, terrainHeightM * mapReliefForTilt(m_pose.tiltDeg));
   }
   return frame;
 }
@@ -311,17 +352,53 @@ double Camera::mapReliefForTilt(double tiltDeg)
   return u * u * (3.0 - 2.0 * u);
 }
 
-void Camera::addFootprint(MapFrame& frame) const
+void Camera::addFootprint(MapFrame& frame, double reliefM) const
 {
-  // In map metres from the centre: a point (x, y) of the map is at
-  // planeOrigin + E x s + N y s relative to the eye.
   const double s = frame.planeScale;
   const Vec3 origin = m_targetEcef - m_eyeEcef;
+  const double heightM = -dot(origin, m_local.upEcef);
+  frame.eyeHeightAbovePlaneM = std::max(heightM, 0.0);
+  frame.eyeFootM = MapPoint{-dot(origin, m_local.eastEcef) / s,
+                            -dot(origin, m_local.northEcef) / s};
+  std::vector<MapPoint> polygon = footprintAt(frame, 0.0);
+  if (reliefM > 0.0) {
+    // The terrain drawn in relief lies between the plane and the plane
+    // raised by reliefM: what of that slab is in view (raised ground near
+    // the bottom of the view can be in it where the plane below isn't).
+    // The slab's part in the view is convex, the hull of where the view
+    // meets its two faces and, if the eye is within it, of the eye.
+    const std::vector<MapPoint> raised = footprintAt(frame, reliefM);
+    polygon.insert(polygon.end(), raised.begin(), raised.end());
+    if (heightM < reliefM) {
+      polygon.push_back(frame.eyeFootM);
+    }
+    polygon = convexHull(std::move(polygon));
+  }
+  if (polygon.size() < 3) {
+    // Nothing of the map in view (looking above it): a point no tile
+    // meets.
+    polygon = {MapPoint{frame.eyeFootM.xM, frame.eyeFootM.yM},
+               MapPoint{frame.eyeFootM.xM, frame.eyeFootM.yM},
+               MapPoint{frame.eyeFootM.xM, frame.eyeFootM.yM}};
+  }
+  double halfXM = 0.0;
+  for (const MapPoint& p : polygon) {
+    halfXM = std::max(halfXM, std::abs(p.xM));
+  }
+  frame.viewHalfXM = halfXM;
+  frame.footprint = std::move(polygon);
+}
+
+std::vector<MapPoint> Camera::footprintAt(const MapFrame& frame,
+                                          double raiseM) const
+{
+  // In map metres from the centre: a point (x, y) of the plane raised by
+  // raiseM is at planeOrigin + E x s + N y s relative to the eye.
+  const double s = frame.planeScale;
+  const Vec3 origin = m_targetEcef - m_eyeEcef + m_local.upEcef * raiseM;
   const Vec3& east = m_local.eastEcef;
   const Vec3& north = m_local.northEcef;
   const double heightM = -dot(origin, m_local.upEcef);
-  frame.eyeHeightAbovePlaneM = std::max(heightM, 0.0);
-  frame.eyeFootM = MapPoint{-dot(origin, east) / s, -dot(origin, north) / s};
   // What is within the far limit: a polygon around the circle of that
   // radius on the plane (drawn outside it, so nothing is left out).
   const double farM = mapFarLimitM();
@@ -366,19 +443,7 @@ void Camera::addFootprint(MapFrame& frame) const
     }
     polygon = std::move(cut);
   }
-  if (polygon.size() < 3) {
-    // Nothing of the map in view (looking above it): a point no tile
-    // meets.
-    polygon = {MapPoint{frame.eyeFootM.xM, frame.eyeFootM.yM},
-               MapPoint{frame.eyeFootM.xM, frame.eyeFootM.yM},
-               MapPoint{frame.eyeFootM.xM, frame.eyeFootM.yM}};
-  }
-  double halfXM = 0.0;
-  for (const MapPoint& p : polygon) {
-    halfXM = std::max(halfXM, std::abs(p.xM));
-  }
-  frame.viewHalfXM = halfXM;
-  frame.footprint = std::move(polygon);
+  return polygon;
 }
 
 void Camera::setPose(const CameraPose& pose)

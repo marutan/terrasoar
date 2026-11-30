@@ -562,8 +562,8 @@ VesselPropertiesDialog::VesselPropertiesDialog(const VesselStyle& style,
       m_labels(new QCheckBox(tr("Names"), this)),
       m_labelSpeed(new QCheckBox(tr("with speeds"), this)),
       m_labelDestination(new QCheckBox(tr("with destinations"), this)),
-      m_courseVector(new QSpinBox(this)), m_trailMode(new QComboBox(this)),
-      m_trailSpan(new QDoubleSpinBox(this)),
+      m_labelSize(new QSpinBox(this)), m_courseVector(new QSpinBox(this)),
+      m_trailMode(new QComboBox(this)), m_trailSpan(new QDoubleSpinBox(this)),
       m_trailColouring(new QComboBox(this)), m_stale(new QDoubleSpinBox(this)),
       m_gap(new QDoubleSpinBox(this)), m_nameFilter(new QLineEdit(this)),
       m_groups(new QListWidget(this)), m_statuses(new QListWidget(this)),
@@ -586,6 +586,14 @@ VesselPropertiesDialog::VesselPropertiesDialog(const VesselStyle& style,
   m_labels->setChecked(style.labels);
   m_labelSpeed->setChecked(style.labelSpeed);
   m_labelDestination->setChecked(style.labelDestination);
+  m_labelSize->setObjectName(QStringLiteral("labelSize"));
+  m_labelSize->setRange(50, 400);
+  m_labelSize->setSingleStep(10);
+  m_labelSize->setSuffix(tr(" %"));
+  m_labelSize->setToolTip(
+      tr("The labels' size, as a share of the program's normal text size"));
+  m_labelSize->setValue(
+      static_cast<int32_t>(std::lround(style.labelScale * 100.0)));
   m_courseVector->setRange(0, 120);
   m_courseVector->setSuffix(tr(" min"));
   m_courseVector->setSpecialValueText(tr("None"));
@@ -670,12 +678,13 @@ VesselPropertiesDialog::VesselPropertiesDialog(const VesselStyle& style,
   colourRow->addWidget(m_byType);
   colourRow->addWidget(m_colorButton);
   lookForm->addRow(tr("Colour:"), colourRow);
-  lookForm->addRow(tr("Size:"), m_markerSize);
+  lookForm->addRow(tr("Marker size:"), m_markerSize);
   QHBoxLayout* labelRow = new QHBoxLayout;
   labelRow->addWidget(m_labels);
   labelRow->addWidget(m_labelSpeed);
   labelRow->addWidget(m_labelDestination);
   lookForm->addRow(tr("Labels:"), labelRow);
+  lookForm->addRow(tr("Text size:"), m_labelSize);
   lookForm->addRow(tr("Course vectors:"), m_courseVector);
   lookForm->addRow(tr("Shown at least for:"), m_stale);
   QGroupBox* trails = new QGroupBox(tr("Trails"), this);
@@ -779,6 +788,7 @@ VesselStyle VesselPropertiesDialog::style() const
   s.labels = m_labels->isChecked();
   s.labelSpeed = m_labelSpeed->isChecked();
   s.labelDestination = m_labelDestination->isChecked();
+  s.labelScale = m_labelSize->value() / 100.0;
   s.courseVectorMinutes = m_courseVector->value();
   s.trail.mode = static_cast<TrailMode>(m_trailMode->currentData().toInt());
   s.trail.spanS = m_trailSpan->value() * 60.0;

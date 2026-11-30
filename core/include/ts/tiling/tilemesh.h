@@ -119,6 +119,16 @@ TileMesh buildTileMesh(TileKey key,
 std::vector<std::uint16_t> tileMeshIndices(int32_t segments);
 
 /**
+ * Returns how many of tileMeshIndices()' indices draw the grid: they come
+ * first, the skirt's after them. Drawing only these leaves the skirt out
+ * (for what is laid over the surface, where a skirt seen edge-on would
+ * cover a pixel twice).
+ *
+ * @threadsafe
+ */
+int32_t tileMeshGridIndexCount(int32_t segments);
+
+/**
  * Returns triangle indices that draw a mesh with @p segments segments as
  * one column of quads, a quad per grid row from the west edge to the east
  * edge, without the skirt: 2 × segments triangles in place of

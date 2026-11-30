@@ -71,6 +71,7 @@ the tests drive it with a fake clock.
 | Arrows / W A S D | Move at half the range per second, relative to the heading |
 | Page Up/Down, + / − | Zoom by 2× per second |
 | Q / E, R / F | Turn 60°/s, tilt 30°/s |
+| Space / C | Move the eye straight up or down (`MoveUp` / `MoveDown`) at the zoom's 2× per second, heading and tilt kept: the range grows by that factor and the target moves along the heading by the range's growth × sin(tilt) (tilt at most 85°), so the eye's foot stays put (to within the Earth's curve over the step). Held at a range limit, or pushed up by the terrain, the target stays |
 | Home, View → Reset View | Fly back to the start view |
 
 The same input works on the flat map ([morph.md](morph.md#navigating-the-map)),
@@ -99,6 +100,7 @@ clearance:
 | + / − | range × ½ / × 2, flown | `ZoomIn` / `ZoomOut` | |
 | Zoom slider | fly to that range | | the same, following the pointer |
 | Tilt buttons | 10° of tilt, flown | `TiltUp` / `TiltDown`, as R / F | |
+| Move up / down | the eye twice / half as high, the target moved along the heading to keep the eye's foot, flown | `MoveUp` / `MoveDown`, as Space / C | |
 | Tilt arc | that tilt | | the same; a double click is straight down |
 
 A press becomes a hold after 0.3 s; released sooner, it is a click. Held

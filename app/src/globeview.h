@@ -43,6 +43,7 @@
 #include <QStringList>
 #include <QTimer>
 
+#include "labelimage.h"
 #include "navigationoverlay.h"
 #include "ts/camera/cameracontroller.h"
 #include "ts/geo/geodetic.h"
@@ -441,6 +442,24 @@ public:
   void setSpaceLineTime(double timeS);
 
   /**
+   * Returns the view as it is drawn now, at the screen's full resolution:
+   * the globe or map with its layers, labels, scale bar and attributions,
+   * but not the navigation controls (opaque, for File → Save Image).
+   */
+  QImage viewImage();
+
+  /**
+   * Sets the direction of the Sun from the Earth's centre (a unit vector,
+   * ECEF axes), for day-and-night layers. Redraws only when a day-and-night
+   * layer is drawn and the Sun has moved far enough to show (0.01°, about
+   * 2.4 s of the Earth's turn), so a running clock costs few frames.
+   */
+  void setSunDirection(const Vec3& directionEcef);
+
+  /** Returns the Sun's direction the view draws with. */
+  const Vec3& sunDirection() const { return m_sunDirection; }
+
+  /**
    * Sets the aircraft's markers and labels, drawn after the satellites'
    * (markerAt() counts them after the satellites' markers).
    */
@@ -524,6 +543,9 @@ public:
 
   /** Returns how many labels the last frame drew (for tests). */
   int32_t labelsDrawn() const { return m_labelsDrawn; }
+
+  /** Returns how many label images are kept (for tests). */
+  int32_t labelImagesKept() const { return m_labelImages.size(); }
 
   /** Moves the camera to @p pose at once, stopping any motion. */
   void setPose(const CameraPose& pose);
@@ -803,6 +825,8 @@ private:
   std::array<std::vector<SpaceLine>, GlobeRenderer::spaceLineGroups>
       m_spaceLines;
   double m_spaceLineTimeS = 0.0;
+  /** The Sun's direction drawn with (ECEF). */
+  Vec3 m_sunDirection{1.0, 0.0, 0.0};
   std::vector<RaisedShapeDraw> m_raised;
   std::vector<ScreenOverlayDraw> m_screens;
   std::vector<EditHandleDraw> m_editHandles;
@@ -820,6 +844,8 @@ private:
   int32_t m_raisedDrawn = 0;
   int32_t m_billboardsDrawn = 0;
   int32_t m_labelsDrawn = 0;
+  /** The labels, drawn once each by the raster engine. */
+  LabelImageCache m_labelImages;
   /** Where a left press that may become a click was. */
   std::optional<QPointF> m_clickPressPx;
   /** Where the right button went down, until the pointer moves away. */

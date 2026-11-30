@@ -85,6 +85,12 @@ struct ElevationDraw {
 };
 
 /**
+ * Returns the night side's opacity in a day-and-night layer's style
+ * (`{"nightOpacity": 0.6}`): how dark the night is, 0 to 1; 0.6 if none.
+ */
+double nightSideOpacity(const LayerDefinition& definition);
+
+/**
  * Returns the exaggeration in an elevation layer's style
  * (`{"exaggeration": 2}`), 1 if none, held to 0.1–20.
  */
