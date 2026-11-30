@@ -79,6 +79,18 @@
     <category>Geography</category>
   </categories>
   <releases>
+    <release version="0.0.7" date="2026-11-30">
+      <description>
+        <p>KML ground overlays can be resized one side at a time, about
+        their middle with Shift, turned with Ctrl, and moved by a cross in
+        their middle, and rotated overlays edit as drawn; WMS layers in
+        other coordinate systems such as the British National Grid can be
+        added; and a KML file's opacity now fades all it draws. Fixed: the
+        camera going below the ground with terrain on, unreadable text in
+        dark mode, and blank areas where a map server has no more detailed
+        tiles. Hillshade on the map is now off by default.</p>
+      </description>
+    </release>
     <release version="0.0.6" date="2026-11-29">
       <description>
         <p>Very large KML and KMZ files open in seconds and draw smoothly,
