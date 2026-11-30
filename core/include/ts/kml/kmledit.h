@@ -91,7 +91,9 @@ QString kmlMoveFeature(KmlDocument& document, const QString& path,
 /**
  * A point of a placemark's geometry that can be dragged: a vertex, or the
  * middle of an edge (dragging it adds a vertex there). A ground overlay's
- * are its corners and its centre (dragging it moves the whole overlay).
+ * are its corners (0–3: SW, SE, NE, NW), its centre (4, dragging it moves
+ * the whole overlay) and the middles of its sides (5–8: south, east, north,
+ * west; dragging one moves that side only, across itself).
  */
 struct KmlHandle {
   /**
@@ -106,10 +108,38 @@ struct KmlHandle {
   bool middle = false;
   /** True for a ground overlay's centre (index 4). */
   bool centre = false;
+  /** True for the middle of a ground overlay's side (indices 5–8). */
+  bool side = false;
   /** Where it is. */
   double lonDeg = 0.0;
   /** As lonDeg. */
   double latDeg = 0.0;
+};
+
+/** A ground overlay's centre handle's index (KmlHandle::index). */
+constexpr int32_t kmlOverlayCentreHandle = 4;
+
+/**
+ * The index of the first of a ground overlay's side handles: side k
+ * (0 south … 3 west) is kmlOverlayFirstSideHandle + k and runs from corner
+ * k to corner k + 1 (mod 4).
+ */
+constexpr int32_t kmlOverlayFirstSideHandle = 5;
+
+/** How a ground overlay's corner or side handle drags (kmlMoveVertex()). */
+enum class KmlHandleDrag : uint8_t {
+  /** The opposite corner or side stays. */
+  Normal,
+  /**
+   * Resizes about the centre, which stays: the opposite corner or side
+   * moves the other way (Shift held).
+   */
+  FromCentre,
+  /**
+   * A corner turns the overlay about its centre towards the pointer, its
+   * size kept (Ctrl held); a side drags as Normal.
+   */
+  Rotate,
 };
 
 /** Returns the handles of @p placemark's geometry (closing points once). */
@@ -119,11 +149,15 @@ std::vector<KmlHandle> kmlHandles(const KmlFeature& placemark);
  * Moves vertex @p index of @p ring of @p placemark to @p lonDeg,
  * @p latDeg, keeping its height (a closed ring's first and last together).
  * A ground overlay's corners are vertices 0–3 of ring 0; moving its centre
- * (4) moves the whole overlay, its size kept. Returns false if there is no
- * such vertex.
+ * (4) moves the whole overlay, its size kept; moving the middle of a side
+ * (5–8) moves that side across itself only (a box's one edge; a quad's two
+ * corners, the side keeping its direction), resizing the overlay in one
+ * dimension. @p drag says how a ground overlay's corner or side drags
+ * (KmlHandleDrag). Returns false if there is no such vertex.
  */
 bool kmlMoveVertex(KmlFeature& placemark, int32_t ring, int32_t index,
-                   double lonDeg, double latDeg);
+                   double lonDeg, double latDeg,
+                   KmlHandleDrag drag = KmlHandleDrag::Normal);
 
 /**
  * Adds a vertex at @p lonDeg, @p latDeg before vertex @p index of

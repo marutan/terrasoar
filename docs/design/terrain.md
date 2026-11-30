@@ -137,9 +137,9 @@ slopes, lit by a sun in the north-west 45° above the horizon, the
 brightness divided by that of flat ground and held to 0.3–1.3, then
 multiplied into the colour (premultiplied, so held to its alpha).
 
-- `FrameBlock::terrain.z` is the strength (1, or 0 when the topmost
-  elevation layer's style says `"hillshade": false`; View → Hillshade on
-  the Map). It is multiplied by the morph, so the shading fades in as the
+- `FrameBlock::terrain.z` is the strength (1 when the topmost elevation
+  layer's style says `"hillshade": true`, View → Hillshade on the Map;
+  otherwise 0, the default). It is multiplied by the morph, so the shading fades in as the
   terrain flattens and the globe itself is never hillshaded.
 - `terrain.w` multiplies the slopes (`GlobeRenderer::hillshadeSlopeFactor`,
   4): the meshes smooth the terrain to their vertices, and the slopes are
@@ -329,7 +329,18 @@ heights, exaggerated, the sea floor flattened). On the globe
 above the surface, at least a thousandth of the distance) and bisects
 where it goes below, so zooming to the pointer, dragging and the pointer
 readout use the terrain; and `setPose()` keeps the eye 20 m above it.
-Where no heights are loaded the ellipsoid stands in.
+Where no heights are loaded the ellipsoid stands in. Heights arriving
+later (the first ones there, or finer ones) can put the ground above a
+still eye, so after a frame that loaded any
+(`TileRenderer::heightsGeneration()`) `GlobeView` calls
+`Camera::keepAboveSurface()`, which applies the limits again and raises
+the eye. The near plane is a quarter of the eye's height above the
+terrain under it (on a tilted map, above the relief drawn below it), not
+above the ellipsoid: from 20 m over a 3000 m mountain the old near plane
+cut away the ground below and in front, so the view looked out from
+under it. The depth is logarithmic, so the nearer plane costs little
+precision. `tests/globe` puts a camera 50 m up on exaggerated terrain
+before its heights load and checks it rises clear and sees only ground.
 
 **The morph.** The terrain flattens as the view becomes the map
 (`terrain.x = 1 − t`). On the map itself (t = 1) the meshes are exactly

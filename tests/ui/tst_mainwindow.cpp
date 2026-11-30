@@ -18,6 +18,7 @@
   along with this program; if not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -30,6 +31,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QColor>
 #include <QComboBox>
 #include <QDataStream>
 #include <QDir>
@@ -48,6 +50,7 @@
 #include <QMetaEnum>
 #include <QMouseEvent>
 #include <QNetworkProxy>
+#include <QPalette>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
@@ -114,6 +117,7 @@
 #include "satelliteinfowindow.h"
 #include "satellitelayers.h"
 #include "satellitelistdialog.h"
+#include "themecolours.h"
 #include "timebar.h"
 #include "timemodebox.h"
 #include "ts/adsb/aircraftlayer.h"
@@ -254,6 +258,65 @@ void sendMouse(QWidget* widget, QEvent::Type type, QPointF position,
                     QPointF(widget->mapToGlobal(position.toPoint())), button,
                     buttons, Qt::NoModifier);
   QCoreApplication::sendEvent(widget, &event);
+}
+
+/**
+ * Returns the top-level entry of the KML file whose name ends
+ * @p fileName (a collection, found by its children's source), or an
+ * invalid index.
+ */
+QModelIndex kmlFileEntry(const ts::LayerTreeModel& model,
+                         const QString& fileName)
+{
+  for (int32_t row = 0; row < model.rowCount(); ++row) {
+    const QModelIndex file = model.index(row, 0);
+    for (int32_t c = 0; c < model.rowCount(file); ++c) {
+      if (model.layerDefinition(model.index(c, 0, file))
+              .source.value(QStringLiteral("path"))
+              .toString()
+              .endsWith(fileName)) {
+        return file;
+      }
+    }
+  }
+  return QModelIndex();
+}
+
+/** Returns the child of @p parent named @p name, or an invalid index. */
+QModelIndex childNamed(const ts::LayerTreeModel& model,
+                       const QModelIndex& parent, const QString& name)
+{
+  for (int32_t row = 0; row < model.rowCount(parent); ++row) {
+    const QModelIndex child = model.index(row, 0, parent);
+    if (model.data(child).toString() == name) {
+      return child;
+    }
+  }
+  return QModelIndex();
+}
+
+/** Returns true if all @p view's icons and screen overlays are at @p opacity.
+ */
+bool paintedAt(const ts::GlobeView& view, double opacity)
+{
+  return std::all_of(view.billboards().begin(), view.billboards().end(),
+                     [opacity](const ts::BillboardDraw& b) {
+                       return std::abs(b.opacity - opacity) < 1e-9;
+                     }) &&
+         std::all_of(view.screenOverlays().begin(), view.screenOverlays().end(),
+                     [opacity](const ts::ScreenOverlayDraw& s) {
+                       return std::abs(s.opacity - opacity) < 1e-9;
+                     });
+}
+
+/**
+ * Returns true if @p now's alpha is @p was's times 0.4 or 0.5 (two files'
+ * opacities), rounded.
+ */
+bool alphaScaled(const QColor& was, const QColor& now)
+{
+  return std::abs(now.alpha() - qRound(was.alpha() * 0.4)) <= 1 ||
+         std::abs(now.alpha() - qRound(was.alpha() * 0.5)) <= 1;
 }
 
 /** Returns the window's globe view, skipping the test without OpenGL. */
@@ -536,6 +599,131 @@ class TestMainWindow : public QObject
 private:
   /** A base pack for every test, as an installed program has. */
   QTemporaryDir m_basePack;
+
+  /**
+   * The overlay handle drags of kmlEditing(): the sides' Ts, Shift (about
+   * the centre) and Ctrl (turning), as signals and as mouse and keys; the
+   * overlay is the 20–30° E, 0–5° N rectangle @p box reads.
+   */
+  void overlayHandleDrags(ts::MainWindow& window, ts::GlobeView* view,
+                          ts::KmlEditDocument* document,
+                          const std::function<ts::KmlLatLonBox()>& box)
+  {
+    // A side's middle (a T pointing at the centre) moves that side only:
+    // the east one, dragged out and up, widens it and nothing else.
+    const ts::EditHandleDraw east = view->editHandles().at(6);
+    QVERIFY(east.side && east.towards == 4 && east.along == 1);
+    QCOMPARE(east.at.lonDeg, 30.0);
+    QCOMPARE(east.at.latDeg, 2.5);
+    emit view->handleDragged(6, ts::LonLat{33.0, 4.0}, Qt::NoModifier);
+    QCOMPARE(view->editHandles().at(6).at.lonDeg, 33.0);
+    QCOMPARE(view->editHandles().at(6).at.latDeg, 2.5); // on the side
+    QCOMPARE(view->editHandles().at(2).at.lonDeg, 33.0);
+    QCOMPARE(view->editHandles().at(2).at.latDeg, 5.0);
+    QCOMPARE(view->editHandles().at(0).at.lonDeg, 20.0);
+    QVERIFY(view->hasGroundOverlayPreview());
+    view->dragHandle(6, ts::LonLat{33.0, 4.0});
+    QVERIFY(!view->hasGroundOverlayPreview());
+    QCOMPARE(box().east, 33.0);
+    QCOMPARE(box().west, 20.0);
+    QCOMPARE(box().south, 0.0);
+    QCOMPARE(box().north, 5.0);
+    QCOMPARE(document->undoText(), QStringLiteral("Resize Overlay"));
+    QVERIFY(window.undoKml());
+    QCOMPARE(box().east, 30.0);
+    // With Shift, about the centre: the west side moves out as far as
+    // the east one, the centre (25, 2.5) stays; a corner likewise.
+    emit view->handleDragged(6, ts::LonLat{33.0, 4.0}, Qt::ShiftModifier);
+    QCOMPARE(view->editHandles().at(8).at.lonDeg, 17.0);
+    QCOMPARE(view->editHandles().at(4).at.lonDeg, 25.0);
+    view->dragHandle(6, ts::LonLat{33.0, 4.0}, Qt::ShiftModifier);
+    QCOMPARE(box().west, 17.0);
+    QCOMPARE(box().east, 33.0);
+    QCOMPARE(box().south, 0.0);
+    QCOMPARE(box().north, 5.0);
+    QVERIFY(window.undoKml());
+    view->dragHandle(2, ts::LonLat{31.0, 6.0}, Qt::ShiftModifier);
+    QCOMPARE(box().west, 19.0);
+    QCOMPARE(box().east, 31.0);
+    QCOMPARE(box().south, -1.0);
+    QCOMPARE(box().north, 6.0);
+    QVERIFY(window.undoKml());
+    QCOMPARE(box().west, 20.0);
+    // With Ctrl a corner turns it about its centre, its size kept: the
+    // NE corner (30, 5) dragged to straight north of the centre (25, 2.5)
+    // turns it anticlockwise by the corner's angle, 90° − atan(2.5 / 5).
+    // The preview and the handles turn as it goes.
+    const double turnDeg = 90.0 - std::atan2(2.5, 5.0) * 180.0 / M_PI;
+    emit view->handleDragged(2, ts::LonLat{25.0, 9.0}, Qt::ControlModifier);
+    QVERIFY(view->hasGroundOverlayPreview());
+    QVERIFY(std::abs(view->editHandles().at(2).at.lonDeg - 25.0) < 1e-9);
+    // Turned, the corner stays as far out as it was (not at the pointer).
+    QVERIFY(std::abs(view->editHandles().at(2).at.latDeg -
+                     (2.5 + std::hypot(5.0, 2.5))) < 1e-9);
+    QCOMPARE(view->editHandles().at(4).at.lonDeg, 25.0);
+    view->dragHandle(2, ts::LonLat{25.0, 9.0}, Qt::ControlModifier);
+    QVERIFY(std::abs(box().rotationDeg - turnDeg) < 1e-9);
+    QCOMPARE(box().west, 20.0);
+    QCOMPARE(box().east, 30.0);
+    QCOMPARE(box().south, 0.0);
+    QCOMPARE(box().north, 5.0);
+    QCOMPARE(document->undoText(), QStringLiteral("Rotate Overlay"));
+    QVERIFY(window.undoKml());
+    QCOMPARE(box().rotationDeg, 0.0);
+    // Ctrl on a side drags it as without.
+    view->dragHandle(6, ts::LonLat{33.0, 4.0}, Qt::ControlModifier);
+    QCOMPARE(box().east, 33.0);
+    QCOMPARE(box().rotationDeg, 0.0);
+    QVERIFY(window.undoKml());
+    {
+      // The same with the mouse and keys: Ctrl held from the press on
+      // the NE corner turns it as the pointer moves; Shift pressed on a
+      // side mid-drag resizes about the centre at once.
+      view->setPose(ts::CameraPose{2.5, 25.0, 2.5e6, 0.0, 0.0});
+      const ts::Camera& camera = view->controller().camera();
+      const std::function<QPoint(double, double)> screenOf =
+          [&camera](double lon, double lat) {
+            const std::optional<ts::ScreenPoint> p =
+                camera.projectGeodetic(lat, lon);
+            return p ? QPoint(qRound(p->xPx), qRound(p->yPx)) : QPoint();
+          };
+      const std::function<void(QPoint, Qt::KeyboardModifiers)> moveTo =
+          [view](QPoint to, Qt::KeyboardModifiers held) {
+            QMouseEvent move(QEvent::MouseMove, QPointF(to),
+                             QPointF(view->mapToGlobal(to)), Qt::NoButton,
+                             Qt::LeftButton, held);
+            QApplication::sendEvent(view, &move);
+          };
+      const QPoint corner = screenOf(30.0, 5.0);
+      const QPoint north = screenOf(25.0, 9.0);
+      QTest::mousePress(view, Qt::LeftButton, Qt::ControlModifier, corner);
+      moveTo(north, Qt::ControlModifier);
+      QVERIFY(view->hasGroundOverlayPreview());
+      QVERIFY(std::abs(view->editHandles().at(2).at.lonDeg - 25.0) < 0.2);
+      QTest::mouseRelease(view, Qt::LeftButton, Qt::ControlModifier, north);
+      QVERIFY2(std::abs(box().rotationDeg - turnDeg) < 2.0,
+               qPrintable(QString::number(box().rotationDeg)));
+      QCOMPARE(box().east - box().west, 10.0);
+      QCOMPARE(box().north - box().south, 5.0);
+      QVERIFY(window.undoKml());
+      const QPoint eastSide = screenOf(30.0, 2.5);
+      const QPoint out = screenOf(33.0, 2.5);
+      QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier, eastSide);
+      moveTo(out, Qt::NoModifier);
+      QVERIFY(std::abs(view->editHandles().at(8).at.lonDeg - 20.0) < 1e-9);
+      QTest::keyPress(view, Qt::Key_Shift);
+      QVERIFY(std::abs(view->editHandles().at(8).at.lonDeg - 17.0) < 0.2);
+      QTest::keyRelease(view, Qt::Key_Shift);
+      QVERIFY(std::abs(view->editHandles().at(8).at.lonDeg - 20.0) < 1e-9);
+      QTest::keyPress(view, Qt::Key_Shift);
+      QTest::mouseRelease(view, Qt::LeftButton, Qt::ShiftModifier, out);
+      QTest::keyRelease(view, Qt::Key_Shift);
+      QVERIFY(std::abs(box().west - 17.0) < 0.2);
+      QVERIFY(std::abs(box().east - 33.0) < 0.2);
+      QVERIFY(window.undoKml());
+      QCOMPARE(box().west, 20.0);
+    }
+  }
 
   // NOLINTNEXTLINE(readability-redundant-access-specifiers): Qt's slots marker
 private slots:
@@ -1126,18 +1314,19 @@ private slots:
     triple->trigger();
     QCOMPARE(ts::terrainExaggeration(model->layerDefinition(terrain)), 3.0);
     QVERIFY(triple->isChecked() && !single->isChecked());
-    // The map's hillshade, on by default, is kept in the style too.
+    // The map's hillshade, off by default, is kept in the style too.
     QAction* hillshade =
         window.findChild<QAction*>(QStringLiteral("hillshadeAction"));
     if (hillshade == nullptr) {
       QFAIL("hillshade action missing");
     }
-    QVERIFY(hillshade->isEnabled() && hillshade->isChecked());
+    QVERIFY(hillshade->isEnabled() && !hillshade->isChecked());
+    hillshade->trigger();
+    QVERIFY(ts::terrainHillshade(model->layerDefinition(terrain)));
+    QVERIFY(hillshade->isChecked());
     hillshade->trigger();
     QVERIFY(!ts::terrainHillshade(model->layerDefinition(terrain)));
     QVERIFY(!hillshade->isChecked());
-    hillshade->trigger();
-    QVERIFY(ts::terrainHillshade(model->layerDefinition(terrain)));
     // Without an elevation layer the menu is off.
     const int32_t rows = model->rowCount();
     QVERIFY(model->removeNode(terrain));
@@ -3379,6 +3568,59 @@ private slots:
                 .contains(QStringLiteral("Pinned")));
   }
 
+  void balloonColours()
+  {
+    // A balloon without a BalloonStyle follows the program's palette, so
+    // it stays readable in dark mode; one with a style has its colours.
+    const QPalette original = QApplication::palette();
+    QPalette dark = original;
+    dark.setColor(QPalette::Base, QColor(30, 30, 30));
+    dark.setColor(QPalette::Text, QColor(230, 230, 230));
+    QApplication::setPalette(dark);
+    {
+      ts::BalloonWindow balloon(nullptr);
+      QTextBrowser* text = balloon.findChild<QTextBrowser*>();
+      if (text == nullptr) {
+        QApplication::setPalette(original);
+        QFAIL("no balloon text");
+      }
+      balloon.showBalloon(QStringLiteral("P"), QStringLiteral("<p>Hi</p>"),
+                          QColor(), QColor(), std::nullopt, QString());
+      QCOMPARE(text->palette().color(QPalette::Base), QColor(30, 30, 30));
+      QCOMPARE(text->palette().color(QPalette::Text), QColor(230, 230, 230));
+      balloon.showBalloon(QStringLiteral("P"), QStringLiteral("<p>Hi</p>"),
+                          QColor(255, 255, 200), QColor(0, 0, 80), std::nullopt,
+                          QString());
+      QCOMPARE(text->palette().color(QPalette::Base), QColor(255, 255, 200));
+      QCOMPARE(text->palette().color(QPalette::Text), QColor(0, 0, 80));
+      // Shown again without a style, it follows the program once more.
+      balloon.showBalloon(QStringLiteral("P"), QStringLiteral("<p>Hi</p>"),
+                          QColor(), QColor(), std::nullopt, QString());
+      QCOMPARE(text->palette().color(QPalette::Base), QColor(30, 30, 30));
+      QCOMPARE(text->palette().color(QPalette::Text), QColor(230, 230, 230));
+    }
+    QApplication::setPalette(original);
+  }
+
+  void errorTextColours()
+  {
+    // Error messages are a deep red on a light window and a lighter red on
+    // a dark one, so they stay easy to read.
+    QPalette light;
+    light.setColor(QPalette::Window, QColor(240, 240, 240));
+    QPalette dark;
+    dark.setColor(QPalette::Window, QColor(45, 45, 45));
+    QVERIFY(!ts::isDarkPalette(light) && ts::isDarkPalette(dark));
+    QCOMPARE(ts::errorTextColor(light), QColor(0xc0, 0x39, 0x2b));
+    const QColor onDark = ts::errorTextColor(dark);
+    QVERIFY(onDark.lightness() > ts::errorTextColor(light).lightness());
+    QVERIFY(ts::errorTextStyleSheet(dark).contains(onDark.name()));
+    // Warnings likewise, in orange.
+    QCOMPARE(ts::warningTextColor(light), QColor(0xc0, 0x60, 0x00));
+    QVERIFY(ts::warningTextColor(dark).lightness() >
+            ts::warningTextColor(light).lightness());
+  }
+
   void kmlHeights()
   {
     if (!ts::GlobeView::isOpenGlAvailable()) {
@@ -3402,6 +3644,85 @@ private slots:
     view->setPose(ts::CameraPose{-51.5, 179.0, 600000.0, 0.0, 0.0});
     QVERIFY(QTest::qWaitFor([&]() { return view->raisedShapesDrawn() == 0; }));
     QCOMPARE(view->raisedShapesDrawn(), 0);
+  }
+
+  void kmlOpacity()
+  {
+    if (!ts::GlobeView::isOpenGlAvailable()) {
+      QSKIP("No OpenGL view on this platform.");
+    }
+    // A KML file's opacity in the tree, and its entries', reach all it
+    // draws: icons and labels, screen overlays, shapes above the ground,
+    // lines and areas, ground overlays.
+    ts::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QString error;
+    QVERIFY2(
+        window.openFile(QStringLiteral(TS_TEST_DATA_DIR "/kml/everything.kml"),
+                        &error),
+        qPrintable(error));
+    QVERIFY2(window.openFile(
+                 QStringLiteral(TS_TEST_DATA_DIR "/kml/heights.kml"), &error),
+             qPrintable(error));
+    ts::GlobeView* view = window.findChild<ts::GlobeView*>();
+    QVERIFY(view != nullptr);
+    ts::LayerTreeModel* model = window.layerModel();
+    const QModelIndex everything =
+        kmlFileEntry(*model, QStringLiteral("everything.kml"));
+    const QModelIndex heights =
+        kmlFileEntry(*model, QStringLiteral("heights.kml"));
+    QVERIFY(everything.isValid() && heights.isValid());
+    QVERIFY(QTest::qWaitFor([&]() {
+      return !view->billboards().empty() && !view->screenOverlays().empty();
+    }));
+    QVERIFY(paintedAt(*view, 1.0));
+    // Both files' shapes: one in everything.kml, two in heights.kml.
+    QVERIFY(QTest::qWaitFor(
+        [&]() { return view->raisedShapes().size() == std::size_t{3}; }));
+    const std::vector<ts::RaisedShapeDraw> before = view->raisedShapes();
+    model->setData(everything, 0.4, ts::LayerTreeModel::OpacityRole);
+    model->setData(heights, 0.5, ts::LayerTreeModel::OpacityRole);
+    // Each file's things at its own opacity.
+    std::size_t heightsIcons = 0;
+    for (const ts::BillboardDraw& b : view->billboards()) {
+      QVERIFY2(std::abs(b.opacity - 0.4) < 1e-9 ||
+                   std::abs(b.opacity - 0.5) < 1e-9,
+               qPrintable(QString::number(b.opacity)));
+      heightsIcons += std::abs(b.opacity - 0.5) < 1e-9 ? 1U : 0U;
+    }
+    QVERIFY(heightsIcons < view->billboards().size());
+    for (const ts::ScreenOverlayDraw& s : view->screenOverlays()) {
+      QCOMPARE(s.opacity, 0.4);
+    }
+    const std::vector<ts::RaisedShapeDraw>& after = view->raisedShapes();
+    QCOMPARE(after.size(), before.size());
+    for (std::size_t i = 0; i < after.size(); ++i) {
+      QVERIFY(alphaScaled(before[i].fill, after[i].fill));
+      QVERIFY(alphaScaled(before[i].line, after[i].line));
+      QVERIFY(before[i].fill.alpha() == 0 ||
+              after[i].fill.alpha() < before[i].fill.alpha());
+    }
+    // Its lines and areas.
+    bool faded = false;
+    for (const ts::VectorLayerDraw& draw : view->vectorDraws()) {
+      QVERIFY(draw.alpha <= 1.0);
+      faded = faded || std::abs(draw.alpha - 0.4) < 1e-9;
+    }
+    QVERIFY(faded);
+    // An entry inside multiplies in: the legend at half of the file's.
+    const QModelIndex legend =
+        childNamed(*model, everything, QStringLiteral("A legend"));
+    QVERIFY(legend.isValid());
+    model->setData(legend, 0.5, ts::LayerTreeModel::OpacityRole);
+    QCOMPARE(view->screenOverlays().size(), std::size_t{1});
+    QVERIFY(std::abs(view->screenOverlays().front().opacity - 0.2) < 1e-9);
+    // Faded right out, the icons draw nothing.
+    model->setData(everything, 0.0, ts::LayerTreeModel::OpacityRole);
+    model->setData(heights, 0.0, ts::LayerTreeModel::OpacityRole);
+    view->setPose(ts::CameraPose{51.5, 0.5, 600000.0, 0.0, 50.0});
+    QVERIFY(QTest::qWaitFor([&]() { return view->billboardsDrawn() == 0; }));
+    QCOMPARE(view->billboardsDrawn(), 0);
   }
 
   void kmlOverlays()
@@ -4219,9 +4540,9 @@ private slots:
         return document->document().root.children.at(last).latLonBox.value_or(
             ts::KmlLatLonBox{});
       };
-      QCOMPARE(view->editHandles().size(), std::size_t{5});
+      QCOMPARE(view->editHandles().size(), std::size_t{9});
       QVERIFY(view->editHandles().at(4).centre);
-      emit view->handleDragged(0, ts::LonLat{18.0, -1.0});
+      emit view->handleDragged(0, ts::LonLat{18.0, -1.0}, Qt::NoModifier);
       QCOMPARE(view->editHandles().at(1).at.lonDeg, 30.0);
       QCOMPARE(view->editHandles().at(1).at.latDeg, -1.0);
       QCOMPARE(view->editHandles().at(3).at.lonDeg, 18.0);
@@ -4236,7 +4557,7 @@ private slots:
       QVERIFY(window.undoKml());
       QCOMPARE(box().west, 20.0);
       // Its centre (the cross) moves it whole, the corners with it.
-      emit view->handleDragged(4, ts::LonLat{26.0, 3.5});
+      emit view->handleDragged(4, ts::LonLat{26.0, 3.5}, Qt::NoModifier);
       QCOMPARE(view->editHandles().at(0).at.lonDeg, 21.0);
       QCOMPARE(view->editHandles().at(2).at.latDeg, 6.0);
       QVERIFY(view->hasGroundOverlayPreview());
@@ -4248,6 +4569,10 @@ private slots:
       QCOMPARE(box().north, 6.0);
       QVERIFY(window.undoKml());
       QCOMPARE(box().west, 20.0);
+      overlayHandleDrags(window, view, document, box);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
       // A click on it (or a right click) selects it, its entry current.
       window.selectKmlFeature(QString(), QString());
       window.identifyAt(ts::LonLat{25.0, 2.5}, 0.001);
@@ -4362,6 +4687,17 @@ private slots:
     dialog.findChild<QComboBox*>(QStringLiteral("kmlTimeKind"))
         ->setCurrentIndex(1);
     dialog.findChild<QPushButton*>(QStringLiteral("kmlAddField"))->click();
+    // A colour button's text stands out on its fill in any theme.
+    const QPushButton* lineColour =
+        dialog.findChild<QPushButton*>(QStringLiteral("kmlLineColor"));
+    if (lineColour == nullptr) {
+      QFAIL("line colour button missing");
+    }
+    const bool lightFill = qGray(QColor(lineColour->text()).rgb()) >= 128;
+    QVERIFY2(lineColour->styleSheet().contains(
+                 lightFill ? QLatin1String("color: #000000")
+                           : QLatin1String("color: #ffffff")),
+             qPrintable(lineColour->styleSheet()));
     // Its own style: a wider line.
     dialog.findChild<QDoubleSpinBox*>(QStringLiteral("kmlLineWidth"))
         ->setValue(7.0);

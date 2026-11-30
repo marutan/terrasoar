@@ -128,7 +128,7 @@ double terrainExaggeration(const LayerDefinition& definition)
 
 bool terrainHillshade(const LayerDefinition& definition)
 {
-  return definition.style.value(QStringLiteral("hillshade")).toBool(true);
+  return definition.style.value(QStringLiteral("hillshade")).toBool(false);
 }
 
 ElevationDraw elevationDrawForStack(const LayerStack& stack,

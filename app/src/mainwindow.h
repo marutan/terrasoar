@@ -650,8 +650,10 @@ private:
   void startKmlDrawing(int32_t kind);
   void kmlLineDrawn(const std::vector<LonLat>& points);
   void kmlRegionDrawn(const RegionGeometry& region);
-  void kmlHandleDragged(int32_t index, LonLat to);
-  void kmlHandleMoved(int32_t index, LonLat to);
+  void kmlHandleDragged(int32_t index, LonLat to,
+                        Qt::KeyboardModifiers modifiers);
+  void kmlHandleMoved(int32_t index, LonLat to,
+                      Qt::KeyboardModifiers modifiers);
   void endKmlDragPreview();
   void kmlHandleDeleted(int32_t index);
   void showKmlHandles();
@@ -889,6 +891,8 @@ private:
   std::optional<std::pair<QString, QString>> m_kmlDragOverlay;
   /** Its picture for the preview (null: the outline only). */
   QImage m_kmlDragPicture;
+  /** The dragged overlay's opacity in the tree, for its preview. */
+  double m_kmlDragAlpha = 1.0;
   /** What is being drawn for KML (KmlDrawing in mainwindowkml.cpp). */
   int32_t m_kmlDrawing = 0;
   /** The picture of the ground overlay being drawn. */

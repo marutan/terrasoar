@@ -208,6 +208,53 @@ private slots:
     QVERIFY(camera.eyeGeodetic().heightM < 1000.0);
   }
 
+  void risesWhenTheGroundArrives()
+  {
+    // Heights loaded under a still camera put it below the ground: it is
+    // kept above it again, once; and its near plane is a fraction of its
+    // height above the terrain, not the ellipsoid, so the ground close
+    // below isn't cut away.
+    std::optional<double> plateau;
+    ts::Camera camera = makeCamera(ts::CameraPose{});
+    camera.setSurfaceHeight([&plateau](double, double) { return plateau; });
+    camera.setPose(ts::CameraPose{10.0, 20.0, 100.0, 0.0, 0.0});
+    QVERIFY(!camera.keepAboveSurface());
+    QVERIFY(camera.eyeGeodetic().heightM < 1000.0);
+    plateau = 3000.0;
+    QVERIFY(camera.keepAboveSurface());
+    const double aboveM = camera.eyeGeodetic().heightM - 3000.0;
+    QVERIFY(aboveM >= ts::Camera::terrainClearanceM - 1e-3);
+    QVERIFY(!camera.keepAboveSurface());
+    QVERIFY2(camera.nearM() < 0.5 * aboveM,
+             qPrintable(QString::number(camera.nearM())));
+    // Tilted, the nearest ground is still in front of the near plane.
+    camera.setPose(ts::CameraPose{10.0, 20.0, 100.0, 0.0, 60.0});
+    QVERIFY(camera.eyeGeodetic().heightM - 3000.0 >=
+            ts::Camera::terrainClearanceM - 1e-3);
+    QVERIFY(camera.nearM() < 0.5 * (camera.eyeGeodetic().heightM - 3000.0));
+    // Without a surface, nothing to keep above.
+    camera.setSurfaceHeight({});
+    QVERIFY(!camera.keepAboveSurface());
+  }
+
+  void tiltedMapNearPlaneClearsRelief()
+  {
+    // A tilted map draws the terrain in relief: the near plane stays in
+    // front of the relief below the eye.
+    ts::Camera camera =
+        makeMapCamera("mercator", ts::CameraPose{45.0, 5.0, 1000.0, 0.0, 0.0});
+    camera.setSurfaceHeight(
+        [](double, double) { return std::optional<double>(3000.0); });
+    camera.setPose(ts::CameraPose{45.0, 5.0, 1000.0, 0.0, 60.0});
+    const double aboveM = camera.pose().rangeM * std::cos(ts::degToRad(60.0)) -
+                          3000.0 * ts::Camera::mapReliefForTilt(60.0);
+    QVERIFY(aboveM >= ts::Camera::terrainClearanceM - 1e-6);
+    QVERIFY2(camera.nearM() < aboveM,
+             qPrintable(QStringLiteral("near %1 m, above the relief %2 m")
+                            .arg(camera.nearM())
+                            .arg(aboveM)));
+  }
+
   void poseIsClamped()
   {
     ts::Camera camera;

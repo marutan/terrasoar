@@ -727,6 +727,7 @@ void TileRenderer::takeHeights()
       m_heightsRetry.erase(loaded.key);
     }
     m_deepestHeights = std::max(m_deepestHeights, loaded.key.level);
+    ++m_heightsGeneration;
     m_heights.insert(
         loaded.key,
         std::make_shared<const HeightTile>(std::move(*loaded.heights)), cost);

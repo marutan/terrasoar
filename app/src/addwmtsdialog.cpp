@@ -41,6 +41,7 @@
 #include <QVBoxLayout>
 
 #include "helpwindow.h"
+#include "themecolours.h"
 #include "timemodebox.h"
 #include "ts/network/networkclient.h"
 #include "ts/wms/wmssource.h"
@@ -676,7 +677,7 @@ void AddWmtsDialog::setStatus(const QString& text, bool error)
   m_status = text;
   m_statusIsError = error;
   m_statusLabel->setText(text);
-  m_statusLabel->setStyleSheet(error ? QStringLiteral("color: #c0392b;")
+  m_statusLabel->setStyleSheet(error ? errorTextStyleSheet(palette())
                                      : QString());
 }
 

@@ -59,11 +59,13 @@ public:
   ~BalloonWindow() override;
 
   /**
-   * Shows @p html titled @p title on @p background, offering to fly to
-   * @p pose if given; local images resolve against @p baseDirectory.
+   * Shows @p html titled @p title in @p textColor on @p background,
+   * offering to fly to @p pose if given; local images resolve against
+   * @p baseDirectory. Invalid colours (no BalloonStyle) follow the
+   * program's palette, light or dark.
    */
   void showBalloon(const QString& title, const QString& html,
-                   const QColor& background,
+                   const QColor& background, const QColor& textColor,
                    const std::optional<CameraPose>& pose,
                    const QString& baseDirectory);
 
@@ -86,6 +88,7 @@ private:
   QString m_title;
   QString m_html;
   QColor m_background;
+  QColor m_textColor;
   QString m_base;
 };
 

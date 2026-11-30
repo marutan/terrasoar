@@ -439,10 +439,23 @@ void Camera::setPose(const CameraPose& pose)
 
 void Camera::keepAboveMapRelief(CameraPose& pose) const
 {
-  const double relief = mapReliefForTilt(pose.tiltDeg);
   const double cosTilt = std::cos(degToRad(pose.tiltDeg));
-  if (!(relief > 0.0) || !(cosTilt > 0.0)) {
+  if (!(mapReliefForTilt(pose.tiltDeg) > 0.0) || !(cosTilt > 0.0)) {
     return;
+  }
+  const double neededM = mapReliefBelowEyeM(pose) + terrainClearanceM;
+  if (pose.rangeM * cosTilt < neededM) {
+    pose.rangeM = neededM / cosTilt;
+  }
+}
+
+double Camera::mapReliefBelowEyeM(const CameraPose& pose) const
+{
+  // How high a tilted map draws the terrain below the eye (0 where it
+  // isn't known).
+  const double relief = mapReliefForTilt(pose.tiltDeg);
+  if (!m_surfaceHeight || !(relief > 0.0)) {
+    return 0.0;
   }
   // The eye's foot on the plane, from the target: along the direction
   // opposite the heading, range sin(tilt) metres on the plane.
@@ -457,17 +470,11 @@ void Camera::keepAboveMapRelief(CameraPose& pose) const
       m_projection->inverse(MapPoint{centre.xM - backM * std::sin(heading),
                                      centre.yM - backM * std::cos(heading)});
   if (!below) {
-    return;
+    return 0.0;
   }
   const std::optional<double> ground =
       m_surfaceHeight(below->latDeg, below->lonDeg);
-  if (!ground) {
-    return;
-  }
-  const double neededM = (std::max(*ground, 0.0) * relief + terrainClearanceM);
-  if (pose.rangeM * cosTilt < neededM) {
-    pose.rangeM = neededM / cosTilt;
-  }
+  return ground ? std::max(*ground, 0.0) * relief : 0.0;
 }
 
 void Camera::setViewportSize(double widthPx, double heightPx)
@@ -516,11 +523,23 @@ void Camera::update()
   const double horizonM =
       std::sqrt(std::max(lengthSquared(m_eyeEcef) - b * b, 0.0));
   m_farM = std::max(horizonM + farMarginM, m_pose.rangeM * 1.01 + 1.0);
-  const double heightM = std::max(m_eyeGeodetic.heightM, 0.0);
-  m_nearM = std::clamp(0.5 * heightM, 0.05, 0.5 * m_pose.rangeM);
+  // The near plane is a fraction of the eye's height above the ground: the
+  // terrain's, where it is shown, so that ground close below and in front
+  // of a low eye isn't cut away (the depth is logarithmic, so a near plane
+  // close to the eye costs little precision).
+  double groundM = 0.0;
+  if (m_surfaceHeight && m_morph <= 0.0) {
+    groundM = m_surfaceHeight(m_eyeGeodetic.latDeg, m_eyeGeodetic.lonDeg)
+                  .value_or(0.0);
+  }
+  const double heightM = std::max(m_eyeGeodetic.heightM - groundM, 0.0);
+  m_nearM = std::clamp((m_surfaceHeight ? 0.25 : 0.5) * heightM, 0.05,
+                       0.5 * m_pose.rangeM);
   if (isMapTurnedOrTilted()) {
-    // As far as the map is drawn, and as near as its bottom edge can be.
-    const double aboveM = m_pose.rangeM * std::cos(degToRad(m_pose.tiltDeg));
+    // As far as the map is drawn, and as near as its bottom edge can be
+    // (or the terrain drawn in relief below the eye).
+    const double aboveM = m_pose.rangeM * std::cos(degToRad(m_pose.tiltDeg)) -
+                          mapReliefBelowEyeM(m_pose);
     m_nearM = std::clamp(0.25 * aboveM, 0.05, 0.5 * m_pose.rangeM);
     m_farM = 1.01 * mapFarLimitM() + 1.0;
   } else if (m_morph >= 1.0) {
@@ -594,6 +613,16 @@ void Camera::setSurfaceHeight(SurfaceHeight surfaceHeight)
 {
   m_surfaceHeight = std::move(surfaceHeight);
   setPose(m_pose);
+}
+
+bool Camera::keepAboveSurface()
+{
+  if (!m_surfaceHeight) {
+    return false;
+  }
+  const double before = m_pose.rangeM;
+  setPose(m_pose);
+  return m_pose.rangeM != before;
 }
 
 std::optional<Geodetic> Camera::pickSurface(const Ray& ray) const

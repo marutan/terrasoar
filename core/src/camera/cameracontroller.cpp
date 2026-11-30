@@ -623,4 +623,9 @@ void CameraController::setSurfaceHeight(Camera::SurfaceHeight surfaceHeight)
   m_camera.setSurfaceHeight(std::move(surfaceHeight));
 }
 
+bool CameraController::keepAboveSurface()
+{
+  return m_camera.keepAboveSurface();
+}
+
 } // namespace ts

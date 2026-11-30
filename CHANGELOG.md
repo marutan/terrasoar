@@ -17,11 +17,25 @@ All notable changes to Terra Soar. The format follows
   before.
 - A KML ground overlay being edited has a cross in its middle: dragging it
   moves the whole picture without changing its size.
+- A KML ground overlay being edited has a T in the middle of each side:
+  dragging one moves that side only, making the picture wider or taller
+  without changing the other way (the corners still stretch both).
+- A rotated KML ground overlay's handles now sit on the picture as it is
+  drawn, and dragging a corner or side resizes it along its own turned
+  sides, keeping its rotation and the opposite corner or side in place.
+- Holding Shift while dragging a KML ground overlay's corner or side
+  resizes it about its middle, which stays put: the opposite corner or
+  side moves the same amount the other way.
+- Holding Ctrl while dragging a KML ground overlay's corner turns the
+  picture about its middle, keeping its size; the picture and its handles
+  turn as you drag.
 - Right-clicking a KML element on the globe or map opens a menu with its
   Properties….
 
 ### Changed
 
+- Hillshade on the map (View → Hillshade on the Map) is now off by
+  default. Projects that didn't switch it explicitly open with it off.
 - Dragging a corner of a KML ground overlay now moves the two corners
   beside it as you go, and the picture stretches to the new shape while
   you drag, so you can see the result before letting go.
@@ -30,6 +44,23 @@ All notable changes to Terra Soar. The format follows
 
 ### Fixed
 
+- A KML file's opacity in the Layers panel, and its folders' and
+  entries', now fade its icons, labels, stalks, shapes above the ground
+  and screen overlays too, not only its lines, areas and ground overlays;
+  a ground overlay being reshaped is previewed at its opacity.
+- The camera can no longer end up below the ground with the terrain on,
+  exaggerated or not. It now rises clear when the terrain's heights load
+  (or sharpen) under it after it has stopped, and close to the ground the
+  ground near it is no longer cut away, which looked like seeing it from
+  underneath.
+- The Placemark window shown on clicking a KML element is readable in dark
+  mode: without a BalloonStyle it follows the program's colours instead of
+  putting light text on a white background, and a BalloonStyle's text
+  colour is now used. Likewise the colour buttons in a KML element's
+  Properties write their colour name in black or white to stand out on
+  the colour itself, and error messages in the Add WMS, WMTS, WFS and
+  XYZ dialogs are a lighter red, and the Satellite information window's
+  warning about old orbit data a lighter orange, in dark mode.
 - Zoomed in past the deepest tiles a web map server has, or where it
   answers with errors, Terra Soar now shows the most detailed tiles it
   could get, enlarged, instead of nothing, whatever deepest level the

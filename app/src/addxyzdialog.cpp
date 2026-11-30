@@ -43,6 +43,7 @@
 #include <QVBoxLayout>
 
 #include "helpwindow.h"
+#include "themecolours.h"
 #include "ts/network/networkclient.h"
 #include "wmscataloguefile.h"
 
@@ -127,7 +128,7 @@ AddXyzDialog::AddXyzDialog(std::shared_ptr<NetworkClient> network,
   m_attributionLabel->setBuddy(m_attributionEdit);
   m_statusLabel->setObjectName(QStringLiteral("xyzStatusLabel"));
   m_statusLabel->setWordWrap(true);
-  m_statusLabel->setStyleSheet(QStringLiteral("color: #c0392b;"));
+  m_statusLabel->setStyleSheet(errorTextStyleSheet(palette()));
   m_addButton = m_buttons->addButton(QString(), QDialogButtonBox::AcceptRole);
   m_addButton->setObjectName(QStringLiteral("xyzAddButton"));
   m_addButton->setEnabled(false);

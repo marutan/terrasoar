@@ -109,6 +109,11 @@ struct BillboardDraw {
   QColor labelColor = QColor(255, 255, 255);
   /** Its size as a factor of the normal; 0 hides it. */
   double labelScale = 1.0;
+  /**
+   * How opaque the icon, label and stalk are: the layer's opacity in the
+   * tree; 0 hides it.
+   */
+  double opacity = 1.0;
 };
 
 /**
@@ -148,6 +153,15 @@ struct EditHandleDraw {
   bool middle = false;
   /** True for the centre of a ground overlay (moves it whole): a cross. */
   bool centre = false;
+  /**
+   * True for the middle of a ground overlay's side (resizes it across
+   * that side): a T, its bar along the side and its stem pointing in.
+   */
+  bool side = false;
+  /** For a side: the handle it points towards (the centre). */
+  int32_t towards = -1;
+  /** For a side: a handle along the side from it (one of its corners). */
+  int32_t along = -1;
 };
 
 /** A picture fixed to the screen over the view (a KML ScreenOverlay). */
@@ -158,6 +172,8 @@ struct ScreenOverlayDraw {
   KmlScreenPlacement placement;
   /** Higher ones are drawn over lower ones. */
   int32_t drawOrder = 0;
+  /** How opaque it is: the layer's opacity in the tree. */
+  double opacity = 1.0;
 };
 
 /**
@@ -356,10 +372,12 @@ public:
 
   /**
    * Draws @p image on the ground where @p box places it, over the imagery,
-   * with its outline (a null image: the outline only): a GroundOverlay
-   * being reshaped. Shown until clearGroundOverlayPreview().
+   * at @p opacity (its layer's), with its outline (a null image: the
+   * outline only): a GroundOverlay being reshaped. Shown until
+   * clearGroundOverlayPreview().
    */
-  void setGroundOverlayPreview(QImage image, const KmlLatLonBox& box);
+  void setGroundOverlayPreview(QImage image, const KmlLatLonBox& box,
+                               double opacity = 1.0);
 
   /** Stops drawing the ground overlay preview. */
   void clearGroundOverlayPreview();
@@ -373,8 +391,12 @@ public:
     return m_editHandles;
   }
 
-  /** Drags handle @p index to @p to as the user would (for tests). */
-  void dragHandle(int32_t index, LonLat to);
+  /**
+   * Drags handle @p index to @p to as the user would, with @p modifiers
+   * held (for tests).
+   */
+  void dragHandle(int32_t index, LonLat to,
+                  Qt::KeyboardModifiers modifiers = Qt::NoModifier);
 
   /** Sets the pictures fixed to the screen, drawn in order (KML). */
   void setScreenOverlays(std::vector<ScreenOverlayDraw> overlays);
@@ -383,6 +405,15 @@ public:
   const std::vector<ScreenOverlayDraw>& screenOverlays() const
   {
     return m_screens;
+  }
+
+  /** Returns the raised shapes set (for tests). */
+  const std::vector<RaisedShapeDraw>& raisedShapes() const { return m_raised; }
+
+  /** Returns the vector layers drawn (for tests). */
+  const std::vector<VectorLayerDraw>& vectorDraws() const
+  {
+    return m_vectorDraws;
   }
 
   /** Returns how many raised shapes the last frame drew (for tests). */
@@ -616,13 +647,20 @@ signals:
   void markerClicked(int32_t index);
 
   /**
-   * Edit handle @p index is being dragged and is at @p to now (emitted as
-   * the pointer moves, before handleMoved()).
+   * Edit handle @p index is being dragged and is at @p to now, with
+   * @p modifiers held (emitted as the pointer moves, and as Shift or Ctrl
+   * goes down or up, before handleMoved()): Shift resizes a ground overlay
+   * about its centre, Ctrl on a corner turns it.
    */
-  void handleDragged(int32_t index, ts::LonLat to);
+  void handleDragged(int32_t index, ts::LonLat to,
+                     Qt::KeyboardModifiers modifiers);
 
-  /** The user dragged edit handle @p index to @p to (setEditHandles()). */
-  void handleMoved(int32_t index, ts::LonLat to);
+  /**
+   * The user dragged edit handle @p index to @p to (setEditHandles()),
+   * with @p modifiers held when letting go.
+   */
+  void handleMoved(int32_t index, ts::LonLat to,
+                   Qt::KeyboardModifiers modifiers);
 
   /** The user right-clicked vertex handle @p index: to delete it. */
   void handleDeleteRequested(int32_t index);
@@ -679,6 +717,14 @@ private:
   std::optional<QPointF> billboardOnScreen(const BillboardDraw& billboard);
   void drawScreenOverlays();
   void drawEditHandles();
+  /** Draws @p billboard's stalk from the ground up to @p at. */
+  void drawBillboardStalk(QPainter& painter, const BillboardDraw& billboard,
+                          QPointF at);
+  /**
+   * Re-emits handleDragged() if @p event is Shift or Ctrl going down
+   * (@p down) or up during a handle drag; returns true if it did.
+   */
+  bool handleDragModifierChanged(const QKeyEvent* event, bool down);
   void drawGroundOverlayPreview();
   int32_t handleAt(QPointF positionPx);
   std::optional<QPointF> groundOnScreen(LonLat point);
@@ -737,6 +783,8 @@ private:
   FrameTimeStats m_intervalStats;
   double m_lastFrameStartS = -1.0;
   int32_t m_framesRendered = 0;
+  /** The globe's heightsGeneration() the camera was last kept above. */
+  uint64_t m_heightsGeneration = 0;
 
   RegionDrawing m_drawing = RegionDrawing::None;
   std::vector<LonLat> m_profileLine;
@@ -765,6 +813,7 @@ private:
   struct OverlayPreview {
     QImage image;
     KmlLatLonBox box;
+    double opacity = 1.0;
   };
   /** The ground overlay preview drawn, if any. */
   std::optional<OverlayPreview> m_overlayPreview;
