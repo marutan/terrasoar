@@ -70,6 +70,8 @@ enum class Symbol {
   TurnRight,
   TiltUp,
   TiltDown,
+  RiseUp,
+  SinkDown,
   Home,
 };
 
@@ -210,6 +212,22 @@ QPainterPath symbolPath(Symbol symbol, double sizePx)
     path.moveTo(-0.35 * s, y + 0.2 * s * (symbol == Symbol::TiltUp ? 1 : -1));
     path.lineTo(0.0, y);
     path.lineTo(0.35 * s, y + 0.2 * s * (symbol == Symbol::TiltUp ? 1 : -1));
+    break;
+  }
+  case Symbol::RiseUp:
+  case Symbol::SinkDown: {
+    // An arrow straight up from the ground, or down to it.
+    const bool up = symbol == Symbol::RiseUp;
+    path.moveTo(-s, s);
+    path.lineTo(s, s);
+    const double tipY = up ? -s : 0.55 * s;
+    const double tailY = up ? 0.55 * s : -s;
+    path.moveTo(0.0, tailY);
+    path.lineTo(0.0, tipY);
+    const double barbY = up ? tipY + 0.55 * s : tipY - 0.55 * s;
+    path.moveTo(-0.55 * s, barbY);
+    path.lineTo(0.0, tipY);
+    path.lineTo(0.55 * s, barbY);
     break;
   }
   case Symbol::Home:
@@ -868,7 +886,8 @@ NavigationOverlay::NavigationOverlay(QWidget* view)
   setAttribute(Qt::WA_NoSystemBackground, true);
   setAttribute(Qt::WA_Hover, true);
   setFocusPolicy(Qt::NoFocus);
-  // In tab order: the compass, turning, panning and Home, zoom, tilt.
+  // In tab order: the compass, turning, panning and Home, zoom, tilt,
+  // up and down.
   m_controls = {
       new CompassControl(this),
       new NavButton(this, QStringLiteral("navigationTurnLeft"),
@@ -895,6 +914,10 @@ NavigationOverlay::NavigationOverlay(QWidget* view)
       new NavButton(this, QStringLiteral("navigationTiltDown"),
                     Symbol::TiltDown, NavigationAction::TiltDown),
       new TiltArc(this),
+      new NavButton(this, QStringLiteral("navigationMoveUp"), Symbol::RiseUp,
+                    NavigationAction::MoveUp),
+      new NavButton(this, QStringLiteral("navigationMoveDown"),
+                    Symbol::SinkDown, NavigationAction::MoveDown),
   };
   for (QWidget* c : m_controls) {
     c->installEventFilter(this);
@@ -1050,6 +1073,10 @@ void NavigationOverlay::relayout()
   put(QStringLiteral("navigationTiltDown"), tiltX + u + g, lowY, u, u);
   put(QStringLiteral("navigationTiltArc"), tiltX, lowY + u + g, 2 * u + g,
       2 * u + g);
+  // Up and down under the tilt arc, level with zoom out.
+  put(QStringLiteral("navigationMoveUp"), tiltX, lowY + 3 * u + 2 * g, u, u);
+  put(QStringLiteral("navigationMoveDown"), tiltX + u + g, lowY + 3 * u + 2 * g,
+      u, u);
   setFixedSize(width, lowY + 4 * u + 2 * g);
   place();
 }
@@ -1116,6 +1143,12 @@ void NavigationOverlay::retranslate()
               "hold to keep tilting (R)"));
   describe(QStringLiteral("navigationTiltDown"), tr("Tilt down"),
            tr("Tilt towards straight down; hold to keep tilting (F)"));
+  describe(QStringLiteral("navigationMoveUp"), tr("Move up"),
+           tr("Rise straight up, looking the same way; hold to keep rising "
+              "(Space)"));
+  describe(QStringLiteral("navigationMoveDown"), tr("Move down"),
+           tr("Sink straight down, looking the same way; hold to keep "
+              "sinking (C)"));
   describe(QStringLiteral("navigationTiltArc"), tr("Tilt"),
            tr("Click or drag to tilt; double-click for straight down"));
   QWidget* slider = control(QStringLiteral("navigationZoomSlider"));

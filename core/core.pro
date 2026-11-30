@@ -104,6 +104,7 @@ HEADERS += \
     include/ts/orbits/satellitepasses.h \
     include/ts/orbits/satellitetrack.h \
     include/ts/orbits/sgp4.h \
+    include/ts/orbits/sun.h \
     include/ts/perf/frametimestats.h \
     include/ts/network/cachedtilefetcher.h \
     include/ts/network/httpcache.h \
@@ -243,6 +244,7 @@ SOURCES += \
     src/orbits/satellitepasses.cpp \
     src/orbits/satellitetrack.cpp \
     src/orbits/sgp4.cpp \
+    src/orbits/sun.cpp \
     src/perf/frametimestats.cpp \
     src/network/cachedtilefetcher.cpp \
     src/network/httpcache.cpp \

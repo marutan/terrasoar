@@ -85,6 +85,7 @@ AircraftPropertiesDialog::AircraftPropertiesDialog(const AircraftStyle& style,
       m_labels(new QCheckBox(tr("Callsigns"), this)),
       m_labelAltitude(new QCheckBox(tr("with altitudes"), this)),
       m_labelSpeed(new QCheckBox(tr("with speeds"), this)),
+      m_labelSize(new QSpinBox(this)),
       m_dropLines(new QCheckBox(tr("Lines down to the ground"), this)),
       m_trailMode(new QComboBox(this)), m_trailSpan(new QDoubleSpinBox(this)),
       m_colouring(new QComboBox(this)), m_legend(new QLabel(this)),
@@ -113,6 +114,14 @@ AircraftPropertiesDialog::AircraftPropertiesDialog(const AircraftStyle& style,
   m_labels->setChecked(style.labels);
   m_labelAltitude->setChecked(style.labelAltitude);
   m_labelSpeed->setChecked(style.labelSpeed);
+  m_labelSize->setObjectName(QStringLiteral("labelSize"));
+  m_labelSize->setRange(50, 400);
+  m_labelSize->setSingleStep(10);
+  m_labelSize->setSuffix(tr(" %"));
+  m_labelSize->setToolTip(
+      tr("The labels' size, as a share of the program's normal text size"));
+  m_labelSize->setValue(
+      static_cast<int32_t>(std::lround(style.labelScale * 100.0)));
   m_dropLines->setChecked(style.dropLines);
   m_trailMode->addItem(tr("Off"), static_cast<int32_t>(TrailMode::Off));
   m_trailMode->addItem(tr("A time span before the clock"),
@@ -176,13 +185,14 @@ AircraftPropertiesDialog::AircraftPropertiesDialog(const AircraftStyle& style,
   QGroupBox* look = new QGroupBox(tr("Aircraft"), this);
   QFormLayout* lookForm = new QFormLayout(look);
   lookForm->addRow(tr("Colour:"), m_colorButton);
-  lookForm->addRow(tr("Size:"), m_markerSize);
+  lookForm->addRow(tr("Marker size:"), m_markerSize);
   QHBoxLayout* labelRow = new QHBoxLayout;
   labelRow->addWidget(m_labels);
   labelRow->addWidget(m_labelAltitude);
   labelRow->addWidget(m_labelSpeed);
   labelRow->addStretch(1);
   lookForm->addRow(tr("Labels:"), labelRow);
+  lookForm->addRow(tr("Text size:"), m_labelSize);
   lookForm->addRow(QString(), m_dropLines);
   lookForm->addRow(tr("Gone after no reports for:"), m_stale);
 
@@ -294,6 +304,7 @@ AircraftStyle AircraftPropertiesDialog::style() const
   style.labels = m_labels->isChecked();
   style.labelAltitude = m_labelAltitude->isChecked();
   style.labelSpeed = m_labelSpeed->isChecked();
+  style.labelScale = m_labelSize->value() / 100.0;
   style.dropLines = m_dropLines->isChecked();
   style.trail.mode = static_cast<TrailMode>(m_trailMode->currentData().toInt());
   style.trail.spanS = m_trailSpan->value() * 60.0;

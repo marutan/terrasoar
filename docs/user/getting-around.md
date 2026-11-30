@@ -19,6 +19,7 @@ view moves smoothly between them.
 | Page Up / Page Down, + / − | Zoom in / out |
 | Q / E | Turn left / right |
 | R / F | Tilt up / down |
+| Space / C | Move straight up / down, looking the same way |
 | Home, View → Reset View | Fly back to the start view |
 
 Keys move the view for as long as you hold them, at the same speed however
@@ -47,6 +48,11 @@ buttons and keys:
   past the horizon and look up into the sky, for satellites or aircraft
   overhead: up to 85° the view circles the point in the middle; beyond
   that you stay where you are and only look further up.
+- **Move up and Move down**, under the tilt arc, raise or lower you
+  straight up or down, looking the same way (the same as Space and C): a
+  click doubles or halves your height; held, they keep going. Looking
+  straight down this is the same as zooming; tilted, the view slides
+  ahead as you rise, so the ground below you stays below you.
 
 The controls are half see-through until the pointer is over them, and
 stay readable over snow, sea, space or a pale map. Their tooltips name the
@@ -207,3 +213,11 @@ as their providers ask. They change as layers are switched on and off.
 **View → Attributions** hides them and shows them again; they are shown
 when the program starts. Many providers' terms ask for this credit
 wherever their data is shown, so leave them on in images you publish.
+
+## Saving a picture of the view
+
+**File → Save Image…** saves the globe or map as it is shown now to a PNG
+file, at your screen's full resolution: the imagery and layers, labels,
+the scale bar and the credits (when shown), but not the navigation
+controls. It offers your Pictures folder the first time, then the folder
+you last saved to, with a name made from the date and time.

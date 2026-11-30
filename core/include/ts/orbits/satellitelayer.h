@@ -142,7 +142,7 @@ struct SpanOverride {
  * the layer's "style" object.
  *
  * ```json
- * { "color": "#ffcc00ff", "markerSizePx": 7, "labels": true,
+ * { "color": "#ffcc00ff", "markerSizePx": 7, "labelScale": 1, "labels": true,
  *   "tracks": "automatic", "past": {"amount": 1, "unit": "orbits"},
  *   "future": {"amount": 1, "unit": "orbits"}, "groundTrack": false,
  *   "footprints": "selected", "footprintElevationDeg": 10,
@@ -157,6 +157,11 @@ struct SatelliteStyle {
   QColor color = QColor(255, 204, 0);
   /** Markers' size (diameter), logical pixels. */
   double markerSizePx = 7.0;
+  /**
+   * Labels' text size, as a factor of the program's normal text size (1:
+   * as large; 0.5 to 4).
+   */
+  double labelScale = 1.0;
   /** Names beside the markers. */
   bool labels = true;
   /** Which satellites draw tracks. */

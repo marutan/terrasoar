@@ -134,7 +134,9 @@ struct TileSelection {
  * the far side unrolls into view), and its error is that of a texel there.
  * On a turned or tilted map a tile is kept if its rectangle meets the
  * part of the map's plane in view (Camera::mapFrame()'s footprint, which
- * ends at the far limit), and on a tilted one its error is a texel seen
+ * ends at the far limit, and with terrain takes in the relief up to
+ * TileSelectionSettings::terrainHeightM), and on a tilted one its error is
+ * a texel seen
  * from its nearest point's distance, so detail falls off towards the
  * horizon as on the globe. Looking straight down with north up the map's
  * selection is as it always was. See docs/design/morph.md and

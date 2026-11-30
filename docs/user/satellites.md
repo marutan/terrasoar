@@ -57,7 +57,8 @@ stays readable.
 
 Right-click the layer and choose **Satellite Layer Properties…**:
 
-- **Colour** and **Marker size**, and whether names are shown.
+- **Colour** and **Marker size**, whether names are shown, and their
+  **Text size** (50 % to 400 % of the program's normal text).
 - **Tracks**: none, the selected satellite's, all shown (or only the
   selected one when more than 20 are shown, the default), or all shown.
 - **Past track** and **Future track**: how far back and ahead they reach,

@@ -21,7 +21,7 @@
 /**
  * @file
  * The on-screen navigation controls over the globe and the map: a compass,
- * pan arrows, zoom and tilt, and Home (Phase 20).
+ * pan arrows, zoom, tilt, moving up and down, and Home (Phase 20).
  */
 #ifndef TS_APP_NAVIGATIONOVERLAY_H
 #define TS_APP_NAVIGATIONOVERLAY_H
@@ -49,6 +49,8 @@ enum class NavigationAction {
   TurnRight,
   TiltUp,
   TiltDown,
+  MoveUp,
+  MoveDown,
 };
 
 /** The corner of the view the controls sit in. */

@@ -37,6 +37,7 @@ class QDoubleSpinBox;
 class QEvent;
 class QLabel;
 class QPushButton;
+class QSpinBox;
 
 namespace ts
 {
@@ -123,6 +124,7 @@ private:
   QPushButton* m_colorButton = nullptr;
   QDoubleSpinBox* m_size = nullptr;
   QCheckBox* m_labels = nullptr;
+  QSpinBox* m_labelSize = nullptr;
   QComboBox* m_tracks = nullptr;
   TimeSpanEdit* m_past = nullptr;
   TimeSpanEdit* m_future = nullptr;
@@ -132,6 +134,7 @@ private:
   QDoubleSpinBox* m_maximumAge = nullptr;
   QLabel* m_colorLabel = nullptr;
   QLabel* m_sizeLabel = nullptr;
+  QLabel* m_labelSizeLabel = nullptr;
   QLabel* m_tracksLabel = nullptr;
   QLabel* m_pastLabel = nullptr;
   QLabel* m_futureLabel = nullptr;

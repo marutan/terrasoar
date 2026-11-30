@@ -84,6 +84,7 @@ private:
   QCheckBox* m_labels;
   QCheckBox* m_labelAltitude;
   QCheckBox* m_labelSpeed;
+  QSpinBox* m_labelSize;
   QCheckBox* m_dropLines;
   QComboBox* m_trailMode;
   QDoubleSpinBox* m_trailSpan;

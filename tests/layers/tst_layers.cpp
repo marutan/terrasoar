@@ -821,8 +821,13 @@ private slots:
       if (definition.type == ts::LayerType::Vector) {
         // Vector layers have a style; a pack source needs the pack.
         QVERIFY(!definition.style.isEmpty());
-        QVERIFY(ts::VectorStyle::fromJson(definition.style).hasOutline() ||
-                ts::VectorStyle::fromJson(definition.style).hasFill());
+        if (kind == QLatin1String("night")) {
+          // Day and Night: the night side's opacity, not lines or a fill.
+          QVERIFY(definition.style.contains(QStringLiteral("nightOpacity")));
+        } else {
+          QVERIFY(ts::VectorStyle::fromJson(definition.style).hasOutline() ||
+                  ts::VectorStyle::fromJson(definition.style).hasFill());
+        }
         if (kind == QLatin1String("basepack")) {
           QVERIFY(!registry.features(definition.source, &error));
           QVERIFY(error.contains(QLatin1String("base pack")));

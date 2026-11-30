@@ -301,6 +301,13 @@ public:
   bool saveProject(const QString& path, QString* errorString);
 
   /**
+   * Saves the globe or map as it is drawn now to @p path as a PNG image
+   * (File → Save Image). Returns false and sets @p errorString if there is
+   * no view or the file can't be written.
+   */
+  bool saveImage(const QString& path, QString* errorString);
+
+  /**
    * Returns the datasets for the About window: the base pack's and the
    * installed packs', with their sources, licences and attributions.
    */
@@ -682,6 +689,7 @@ private:
   void refreshLayers();
   void watchLayerStatus(const LayerStack& stack);
   void clockMoved();
+  void updateSun();
   void createSatellites();
   void refreshSatelliteLayers(const LayerStack& stack);
   void satellitesDrawn();
@@ -720,6 +728,8 @@ private:
   std::optional<VectorStyle> builtinVectorDefaults(const QString& nodeId) const;
   /** Lets the user change a built-in vector layer's colours and width. */
   void showVectorProperties(const QString& nodeId);
+  bool isNightLayer(const QString& nodeId) const;
+  void showNightProperties(const QString& nodeId);
   bool showBalloonAt(LonLat point, double degreesPerPixel);
   std::vector<FeatureInfoLocal> localFeatureInfo(const LayerStack& stack,
                                                  LonLat point,
@@ -795,6 +805,7 @@ private:
   void showProjectionSettings();
   void openProjectDialog();
   void saveProjectDialog(bool askForPath);
+  void saveImageDialog();
   void findBasePack();
   void pollBasePackCheck();
   void showBasePackResult(bool ok, const QString& problem);
@@ -844,6 +855,9 @@ private:
   QAction* m_openAction = nullptr;
   QAction* m_saveAction = nullptr;
   QAction* m_saveAsAction = nullptr;
+  QAction* m_saveImageAction = nullptr;
+  /** Where the last image was saved (the next one is offered there). */
+  QString m_imageDirectory;
   LayerTreeDock* m_layerDock = nullptr;
   QString m_projectPath;
   QAction* m_userGuideAction = nullptr;

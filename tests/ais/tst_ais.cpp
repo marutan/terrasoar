@@ -1147,6 +1147,7 @@ void TestAis::layerJson()
   ts::VesselStyle style;
   style.colourByType = false;
   style.courseVectorMinutes = 6.0;
+  style.labelScale = 2.0;
   style.trailColouring = ts::VesselColouring::Speed;
   style.typeGroups = {ts::ShipTypeGroup::Cargo, ts::ShipTypeGroup::Tanker};
   style.statuses = {ts::AisNavStatus::Moored};
@@ -1156,6 +1157,10 @@ void TestAis::layerJson()
   style.trails[235000002U] = ts::TrailSettings{ts::TrailMode::All, 0.0};
   QVERIFY(ts::VesselStyle::fromJson(style.toJson()) == style);
   QVERIFY(ts::VesselStyle::fromJson(QJsonObject()) == ts::VesselStyle());
+  QCOMPARE(ts::VesselStyle::fromJson(style.toJson()).labelScale, 2.0);
+  QJsonObject huge = style.toJson();
+  huge.insert(QStringLiteral("labelScale"), 10.0);
+  QCOMPARE(ts::VesselStyle::fromJson(huge).labelScale, 4.0);
 }
 
 void TestAis::styleFilters()

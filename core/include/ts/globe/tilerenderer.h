@@ -329,6 +329,13 @@ public:
   void drawGraticule();
 
   /**
+   * Darkens the night side on the tiles, as drawGraticule() draws the
+   * graticule, with the "Night" uniform block bound (at graticuleBinding)
+   * by the caller.
+   */
+  void drawNight();
+
+  /**
    * Returns true while frames are needed without input: tiles loading or
    * waiting for upload, or meshes still to build.
    */
@@ -393,7 +400,7 @@ private:
   double layerAlpha(const Layer& layer, bool hasImage) const;
   std::vector<bool> writeBatchUniforms(LayerRange batch, bool base);
   void drawLayers(LayerRange layers, bool withBase);
-  void drawPlain(const Pipeline& pipeline);
+  void drawPlain(const Pipeline& pipeline, bool withSkirts = true);
   void composite(double alpha);
 
   RenderDevice& m_device;
@@ -405,10 +412,14 @@ private:
   std::unique_ptr<Pipeline> m_pipeline;
   std::unique_ptr<ShaderProgram> m_graticuleShader;
   std::unique_ptr<Pipeline> m_graticulePipeline;
+  std::unique_ptr<ShaderProgram> m_nightShader;
+  std::unique_ptr<Pipeline> m_nightPipeline;
   std::unique_ptr<ShaderProgram> m_compositeShader;
   std::unique_ptr<Pipeline> m_compositePipeline;
   std::unique_ptr<GpuBuffer> m_indices;
   int32_t m_indexCount = 0;
+  /** The first of m_indices' indices: the grid, without the skirt. */
+  int32_t m_gridIndexCount = 0;
   std::unique_ptr<GpuBuffer> m_stripIndices;
   int32_t m_stripIndexCount = 0;
   bool m_drawStrips = false;

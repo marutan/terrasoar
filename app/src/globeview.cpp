@@ -56,6 +56,7 @@
 #include "ts/globe/globerenderer.h"
 #include "ts/globe/tilerenderer.h"
 #include "ts/kml/kmloverlays.h"
+#include "ts/maths/angles.h"
 #include "ts/maths/ray.h"
 #include "ts/projection/projection.h"
 #include "ts/providers/tileprovider.h"
@@ -154,6 +155,10 @@ uint32_t keyMotion(int32_t key)
     return TiltUp;
   case Qt::Key_F:
     return TiltDown;
+  case Qt::Key_Space:
+    return MoveUp;
+  case Qt::Key_C:
+    return MoveDown;
   default:
     return NoMotion;
   }
@@ -408,6 +413,10 @@ uint32_t actionMotion(NavigationAction action)
     return TurnRight;
   case NavigationAction::TiltUp:
     return TiltUp;
+  case NavigationAction::MoveUp:
+    return MoveUp;
+  case NavigationAction::MoveDown:
+    return MoveDown;
   case NavigationAction::TiltDown:
     break;
   }
@@ -535,6 +544,27 @@ void GlobeView::navigationClicked(NavigationAction action)
   case NavigationAction::TiltDown:
     pose.tiltDeg -= 10.0;
     break;
+  case NavigationAction::MoveUp:
+  case NavigationAction::MoveDown: {
+    // The eye twice (or half) as high, looking the same way: the target
+    // moves along the heading as far as the eye's distance behind it grew.
+    const double factor = action == NavigationAction::MoveUp ? 2.0 : 0.5;
+    const double aheadM =
+        pose.rangeM * (factor - 1.0) *
+        std::sin(degToRad(std::min(pose.tiltDeg, Camera::orbitTiltDeg)));
+    pose.rangeM *= factor;
+    if (aheadM != 0.0) {
+      const GeodesicDirect end =
+          rhumbDirect(pose.targetLatDeg, pose.targetLonDeg,
+                      aheadM > 0.0 ? pose.headingDeg : pose.headingDeg + 180.0,
+                      std::abs(aheadM));
+      pose.targetLatDeg = end.latDeg;
+      if (std::isfinite(end.lonDeg)) {
+        pose.targetLonDeg = end.lonDeg;
+      }
+    }
+    break;
+  }
   }
   if (towardsDeg >= 0.0) {
     const GeodesicDirect end = rhumbDirect(pose.targetLatDeg, pose.targetLonDeg,
@@ -668,6 +698,7 @@ void GlobeView::initializeGL()
     m_globe->setSpaceLines(m_spaceLines.at(g), static_cast<int32_t>(g));
   }
   m_globe->setSpaceLineTime(m_spaceLineTimeS);
+  m_globe->setSunDirection(m_sunDirection);
   updateSurfaceHeight();
 }
 
@@ -722,6 +753,42 @@ void GlobeView::setSpaceLines(std::vector<SpaceLine> lines, int32_t group)
     m_globe->setSpaceLines(m_spaceLines.at(g), static_cast<int32_t>(g));
   }
   update();
+}
+
+QImage GlobeView::viewImage()
+{
+  // Draws a frame into an image as paintGL() draws on the screen; the
+  // navigation controls are widgets of their own, so they stay out.
+  return grabFramebuffer().convertToFormat(QImage::Format_RGB32);
+}
+
+void GlobeView::setSunDirection(const Vec3& directionEcef)
+{
+  const double norm = length(directionEcef);
+  if (!(norm > 0.0)) {
+    return;
+  }
+  const Vec3 direction = directionEcef * (1.0 / norm);
+  const bool nightDrawn =
+      std::any_of(m_vectorDraws.begin(), m_vectorDraws.end(),
+                  [](const VectorLayerDraw& draw) {
+                    return draw.kind == VectorLayerDraw::Kind::Night;
+                  });
+  // Unseen moves are kept back (the night side isn't drawn, or the Sun
+  // has moved less than shows): no frame for them.
+  constexpr double leastMoveRad = 0.01 * 3.14159265358979323846 / 180.0;
+  const double moved =
+      std::acos(std::clamp(dot(direction, m_sunDirection), -1.0, 1.0));
+  if (nightDrawn && !(moved >= leastMoveRad)) {
+    return;
+  }
+  m_sunDirection = direction;
+  if (m_globe) {
+    m_globe->setSunDirection(m_sunDirection);
+  }
+  if (nightDrawn) {
+    update();
+  }
 }
 
 void GlobeView::setSpaceLineTime(double timeS)
@@ -1893,11 +1960,14 @@ QRectF drawBillboardIcon(QPainter& painter, const BillboardDraw& billboard,
 
 /**
  * Draws a billboard's label beside its icon, with a halo, unless it would
- * cover one of @p labels; returns true if drawn.
+ * cover one of @p labels; returns true if drawn. The label is copied from
+ * @p images, drawn there by the raster engine: the OpenGL engine would
+ * draw it without antialiasing, losing pixels from thin strokes.
  */
 bool drawBillboardLabel(QPainter& painter, const QFont& font,
                         const BillboardDraw& billboard, QPointF at,
-                        const QRectF& iconRect, std::vector<QRectF>& labels)
+                        const QRectF& iconRect, std::vector<QRectF>& labels,
+                        LabelImageCache& images)
 {
   const QFontMetricsF metrics(font);
   const QPointF origin =
@@ -1917,12 +1987,13 @@ bool drawBillboardLabel(QPainter& painter, const QFont& font,
   }
   labels.push_back(labelRect);
   // A dark halo keeps the label legible on any imagery.
-  QPainterPath path;
-  path.addText(origin, font, billboard.label);
-  painter.setPen(QPen(QColor(0, 0, 0, 170), 2.5));
-  painter.setBrush(Qt::NoBrush);
-  painter.drawPath(path);
-  painter.fillPath(path, billboard.labelColor);
+  const double dpr = painter.device()->devicePixelRatioF();
+  const LabelImage& label =
+      images.image(billboard.label, font, billboard.labelColor, dpr);
+  // On whole device pixels, so the image is copied, not resampled.
+  const QPointF snapped(std::round(origin.x() * dpr) / dpr,
+                        std::round(origin.y() * dpr) / dpr);
+  painter.drawImage(snapped - label.origin, label.image);
   return true;
 }
 
@@ -2039,6 +2110,7 @@ void GlobeView::drawBillboards()
 {
   m_billboardsDrawn = 0;
   m_labelsDrawn = 0;
+  m_labelImages.endFrame();
   if (m_billboards.empty() && m_satelliteLabels.empty() &&
       m_aircraftLabels.empty() && m_vesselLabels.empty()) {
     return;
@@ -2103,7 +2175,8 @@ void GlobeView::drawBillboards()
       continue;
     }
     font.setPointSizeF(basePt * billboard.labelScale);
-    if (drawBillboardLabel(painter, font, billboard, *at, iconRect, labels)) {
+    if (drawBillboardLabel(painter, font, billboard, *at, iconRect, labels,
+                           m_labelImages)) {
       ++m_labelsDrawn;
     }
   }

@@ -561,6 +561,10 @@ void CameraController::advanceInertia(double elapsedS)
 void CameraController::advanceMotion(double elapsedS)
 {
   const uint32_t m = m_motion;
+  const double vertical = held(m, MoveUp) - held(m, MoveDown);
+  if (vertical != 0.0) {
+    moveVertically(vertical, elapsedS);
+  }
   CameraPose pose = m_camera.pose();
 
   // The range changes as exp(λ t); the pan speed is proportional to it, so
@@ -616,6 +620,49 @@ void CameraController::advanceMotion(double elapsedS)
   pose.tiltDeg +=
       tiltDegPerS * elapsedS * (held(m, TiltUp) - held(m, TiltDown));
   applyPose(pose);
+}
+
+void CameraController::moveVertically(double direction, double elapsedS)
+{
+  // The eye rises (direction 1) or sinks (-1) along the vertical at the
+  // zoom's rate, its view the same way: the eye's height above the target
+  // and the range grow by the same factor, and the target moves along the
+  // heading by the growth of the eye's distance behind it, so the ground
+  // below the eye stays below it (locally flat over one step).
+  CameraPose pose = m_camera.pose();
+  const double beforeM = pose.rangeM;
+  pose.rangeM *= std::exp(zoomLogRatePerS * direction * elapsedS);
+  applyPose(pose);
+  // As far as the range really went: held at its limits, or pushed up by
+  // the terrain, the target stays put.
+  const double grownM = m_camera.pose().rangeM - beforeM;
+  if (grownM * direction <= 0.0) {
+    return;
+  }
+  const double orbitTilt =
+      degToRad(std::min(pose.tiltDeg, Camera::orbitTiltDeg));
+  const double aheadM = grownM * std::sin(orbitTilt);
+  if (aheadM == 0.0) {
+    return;
+  }
+  const double heading = degToRad(pose.headingDeg);
+  if (isOnMap()) {
+    const MapFrame frame = m_camera.mapFrame();
+    moveMapCentre(
+        frame.centreXM + aheadM * std::sin(heading) / frame.planeScale,
+        frame.centreYM + aheadM * std::cos(heading) / frame.planeScale);
+    return;
+  }
+  CameraPose moved = m_camera.pose();
+  const GeodesicDirect end =
+      rhumbDirect(moved.targetLatDeg, moved.targetLonDeg,
+                  aheadM > 0.0 ? moved.headingDeg : moved.headingDeg + 180.0,
+                  std::abs(aheadM));
+  moved.targetLatDeg = end.latDeg;
+  if (std::isfinite(end.lonDeg)) {
+    moved.targetLonDeg = end.lonDeg;
+  }
+  applyPose(moved);
 }
 
 void CameraController::setSurfaceHeight(Camera::SurfaceHeight surfaceHeight)

@@ -63,6 +63,14 @@ enum CameraMotion : uint32_t {
   TiltUp = 1U << 8U,
   /** Tilt towards straight down. */
   TiltDown = 1U << 9U,
+  /**
+   * Raise the eye straight up, keeping the heading and tilt (looking
+   * straight down, the same as zooming out; tilted, the target moves
+   * ahead so the ground under the eye stays under it).
+   */
+  MoveUp = 1U << 10U,
+  /** Lower the eye straight down, as MoveUp the other way. */
+  MoveDown = 1U << 11U,
 };
 
 /** What the view shows. */
@@ -278,6 +286,7 @@ private:
   void advanceInertia(double elapsedS);
   void advanceFlight(double elapsedS);
   void advanceMotion(double elapsedS);
+  void moveVertically(double direction, double elapsedS);
   static CameraPose flightPose(const Flight& flight, double progress);
 
   Camera m_camera;

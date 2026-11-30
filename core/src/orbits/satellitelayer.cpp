@@ -239,6 +239,7 @@ QJsonObject SatelliteStyle::toJson() const
   QJsonObject json;
   json.insert(QStringLiteral("color"), color.name(QColor::HexArgb));
   json.insert(QStringLiteral("markerSizePx"), markerSizePx);
+  json.insert(QStringLiteral("labelScale"), labelScale);
   json.insert(QStringLiteral("labels"), labels);
   json.insert(QStringLiteral("tracks"), modeName(trackModes, tracks));
   json.insert(QStringLiteral("past"), past.toJson());
@@ -285,6 +286,7 @@ SatelliteStyle SatelliteStyle::fromJson(const QJsonObject& json)
   }
   style.markerSizePx =
       number(json, "markerSizePx", style.markerSizePx, 1.0, 64.0);
+  style.labelScale = number(json, "labelScale", style.labelScale, 0.5, 4.0);
   style.labels = json.value(QLatin1String("labels")).toBool(style.labels);
   style.tracks =
       modeOf(trackModes, json.value(QLatin1String("tracks")), style.tracks);
@@ -331,9 +333,10 @@ SatelliteStyle SatelliteStyle::fromJson(const QJsonObject& json)
 bool SatelliteStyle::operator==(const SatelliteStyle& other) const
 {
   return color == other.color && markerSizePx == other.markerSizePx &&
-         labels == other.labels && tracks == other.tracks &&
-         past == other.past && future == other.future &&
-         groundTrack == other.groundTrack && footprints == other.footprints &&
+         labelScale == other.labelScale && labels == other.labels &&
+         tracks == other.tracks && past == other.past &&
+         future == other.future && groundTrack == other.groundTrack &&
+         footprints == other.footprints &&
          footprintElevationDeg == other.footprintElevationDeg &&
          maximumAgeDays == other.maximumAgeDays &&
          shownByDefault == other.shownByDefault &&

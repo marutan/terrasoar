@@ -66,6 +66,7 @@
 #include "ts/globe/vectorrenderer.h"
 #include "ts/layers/layerdefinition.h"
 #include "ts/layers/layertreemodel.h"
+#include "ts/maths/angles.h"
 #include "ts/network/networkclient.h"
 #include "ts/network/tilediskcache.h"
 #include "ts/orbits/orbitalelements.h"
@@ -73,6 +74,7 @@
 #include "ts/orbits/satellitedraws.h"
 #include "ts/orbits/satellitetrack.h"
 #include "ts/orbits/sgp4.h"
+#include "ts/orbits/sun.h"
 #include "ts/packs/packlibrary.h"
 #include "ts/packs/packmanifest.h"
 #include "ts/projection/projection.h"
@@ -406,6 +408,69 @@ ts::OrbitalElements orbitFixture(const char* name)
 }
 
 /** Pixels within 40 of @p color in every channel. */
+/** What compareNight() found. */
+struct NightSamples {
+  /** Samples at full night, in daylight, and in twilight. */
+  int32_t night = 0;
+  int32_t day = 0;
+  int32_t twilight = 0;
+  /** The first sample darkened wrongly; empty if none. */
+  QString error;
+};
+
+/**
+ * Compares @p dark (drawn with a night side of @p opacity, the Sun towards
+ * @p sun) with @p day (without it) every 8 pixels well inside the globe or
+ * map: each must be darkened as much as the Sun's elevation at the point
+ * picked there says (Day and Night's sunset-to-twilight ramp).
+ */
+NightSamples compareNight(const ts::Camera& camera, const QImage& day,
+                          const QImage& dark, const ts::Vec3& sun,
+                          double opacity)
+{
+  const double sinNight = std::sin(ts::degToRad(ts::nightElevationDeg));
+  const double sinSunset = std::sin(ts::degToRad(ts::sunsetElevationDeg));
+  NightSamples samples;
+  for (int32_t y = 8; y < day.height(); y += 8) {
+    for (int32_t x = 8; x < day.width(); x += 8) {
+      const std::optional<ts::Geodetic> at =
+          camera.pickGeodetic(x + 0.5, y + 0.5);
+      // Clear of the globe's edge (antialiased against the sky): the
+      // pixels around it are on the globe too.
+      const bool inside = at && camera.pickGeodetic(x - 3.5, y - 3.5) &&
+                          camera.pickGeodetic(x + 4.5, y - 3.5) &&
+                          camera.pickGeodetic(x - 3.5, y + 4.5) &&
+                          camera.pickGeodetic(x + 4.5, y + 4.5);
+      const double base = qRed(day.pixel(x, y));
+      if (!inside || std::abs(at->latDeg) > 70.0 || base < 40.0) {
+        continue;
+      }
+      const double lat = ts::degToRad(at->latDeg);
+      const double lon = ts::degToRad(at->lonDeg);
+      const double sinElevation =
+          ts::dot(ts::Vec3{std::cos(lat) * std::cos(lon),
+                           std::cos(lat) * std::sin(lon), std::sin(lat)},
+                  sun);
+      const double u = std::clamp(
+          (sinElevation - sinNight) / (sinSunset - sinNight), 0.0, 1.0);
+      const double amount = 1.0 - u * u * (3.0 - 2.0 * u);
+      const double ratio = qRed(dark.pixel(x, y)) / base;
+      const double expected = 1.0 - opacity * amount;
+      if (std::abs(ratio - expected) >= 0.06 && samples.error.isEmpty()) {
+        samples.error = QStringLiteral("at %1, %2: %3, not %4")
+                            .arg(at->latDeg)
+                            .arg(at->lonDeg)
+                            .arg(ratio)
+                            .arg(expected);
+      }
+      samples.night += amount > 0.99 ? 1 : 0;
+      samples.day += amount < 0.01 ? 1 : 0;
+      samples.twilight += amount > 0.05 && amount < 0.95 ? 1 : 0;
+    }
+  }
+  return samples;
+}
+
 int32_t countColor(const QImage& image, const QColor& color)
 {
   const QImage rgba = image.convertToFormat(QImage::Format_RGBA8888);
@@ -2656,6 +2721,135 @@ private slots:
     m_renderer->setElevationProvider(nullptr);
     m_renderer->setImageryProvider(nullptr);
     QCOMPARE(m_gl->device().takeErrors(), QString());
+  }
+
+  void tiltedMapKeepsNearTerrain()
+  {
+    // A tilted map draws the terrain in relief, raised towards the eye:
+    // ground near the bottom of the view can be in sight where the flat
+    // map below it isn't. Its tiles were left out, so the background
+    // showed through (seemingly under the terrain), as close to the
+    // ground on the globe before 0.0.7.
+    TS_TEST_REQUIRE_GL(*m_gl);
+    m_gl->makeCurrent();
+    ts::GlobeStyle style;
+    style.graticule = false;
+    style.backgroundRgb = {1.0F, 0.0F, 1.0F};
+    m_renderer->setStyle(style);
+    m_renderer->setImageryProvider(
+        std::make_shared<ts::CheckerboardImageryProvider>(256));
+    m_renderer->setElevationProvider(std::make_shared<SineElevation>());
+    const QColor magenta(255, 0, 255);
+    for (const double exaggeration : {1.0, 5.0}) {
+      m_renderer->setTerrain(true, exaggeration);
+      for (const double rangeM : {1000.0, 20000.0}) {
+        for (const double tiltDeg : {30.0, 60.0, 70.0}) {
+          for (const double headingDeg : {0.0, 200.0}) {
+            ts::Camera camera;
+            camera.setViewportSize(imageWidthPx, imageHeightPx);
+            camera.setMapProjection(
+                ts::projectionById(QStringLiteral("mercator")));
+            camera.setMorph(1.0);
+            camera.setSurfaceHeight([this](double latDeg, double lonDeg) {
+              return m_renderer->terrainHeightM(latDeg, lonDeg);
+            });
+            camera.setPose(
+                ts::CameraPose{20.0, 30.0, rangeM, headingDeg, tiltDeg});
+            QImage image;
+            const bool settled = QTest::qWaitFor(
+                [&]() {
+                  image = render(camera);
+                  camera.keepAboveSurface();
+                  return !m_renderer->isBusy();
+                },
+                60000);
+            QVERIFY(settled);
+            image = render(camera);
+            QVERIFY2(countColor(image, magenta) == 0,
+                     qPrintable(QStringLiteral("exaggeration %1, range %2 m, "
+                                               "tilt %3°, heading %4°")
+                                    .arg(exaggeration)
+                                    .arg(rangeM)
+                                    .arg(tiltDeg)
+                                    .arg(headingDeg)));
+            QCOMPARE(m_gl->device().takeErrors(), QString());
+          }
+        }
+      }
+    }
+    m_renderer->setElevationProvider(nullptr);
+    m_renderer->setTerrain(false, 1.0);
+    m_renderer->setImageryProvider(nullptr);
+    m_renderer->setStyle(ts::GlobeStyle());
+  }
+
+  void nightSide()
+  {
+    // A day-and-night layer darkens the night side by its opacity, from
+    // sunset (the Sun 0.833° below the horizon) to full night at −12°,
+    // wherever each pixel is: on the ray-cast globe, on the map, and on
+    // the globe with terrain (both on the tiles).
+    TS_TEST_REQUIRE_GL(*m_gl);
+    m_gl->makeCurrent();
+    ts::GlobeStyle style;
+    style.graticule = false;
+    m_renderer->setStyle(style);
+    m_renderer->setImageryProvider(
+        std::make_shared<ts::SolidColorImageryProvider>(QColor(200, 200, 200)));
+    // Overhead at 0° N 90° E: the Sun sets along the 0° and 180°
+    // meridians, west of the prime meridian is night.
+    const ts::Vec3 sun{0.0, 1.0, 0.0};
+    m_renderer->setSunDirection(sun);
+    QCOMPARE(m_renderer->sunDirection().y, 1.0);
+    ts::VectorLayerDraw night;
+    night.kind = ts::VectorLayerDraw::Kind::Night;
+    night.nightOpacity = 0.6;
+    for (int32_t view = 0; view < 3; ++view) {
+      ts::Camera camera;
+      camera.setViewportSize(imageWidthPx, imageHeightPx);
+      if (view == 1) {
+        camera.setMapProjection(ts::projectionById(QStringLiteral("mercator")));
+        camera.setMorph(1.0);
+        camera.setPose(ts::CameraPose{0.0, 0.0, 1.2e7, 0.0, 0.0});
+      } else {
+        camera.setPose(ts::CameraPose{0.0, 0.0, 2.0e7, 0.0, 0.0});
+      }
+      m_gl->makeCurrent();
+      if (view == 2) {
+        m_renderer->setElevationProvider(std::make_shared<SineElevation>());
+        m_renderer->setTerrain(true, 1.0);
+      }
+      m_renderer->setVectorLayers({});
+      const QImage day = renderSettled(camera);
+      m_gl->makeCurrent();
+      m_renderer->setVectorLayers({night});
+      const QImage dark = renderSettled(camera);
+      QVERIFY(!day.isNull() && !dark.isNull());
+      const QString output = qEnvironmentVariable("TS_GOLDEN_OUTPUT");
+      if (!output.isEmpty()) {
+        dark.save(
+            QDir(output).filePath(QStringLiteral("night-%1.png").arg(view)));
+        day.save(QDir(output).filePath(QStringLiteral("day-%1.png").arg(view)));
+      }
+      const NightSamples samples =
+          compareNight(camera, day, dark, sun, night.nightOpacity);
+      QVERIFY2(samples.error.isEmpty(),
+               qPrintable(
+                   QStringLiteral("view %1 %2").arg(view).arg(samples.error)));
+      QVERIFY2(samples.night > 50 && samples.day > 50,
+               qPrintable(QStringLiteral("view %1: %2 night, %3 day")
+                              .arg(view)
+                              .arg(samples.night)
+                              .arg(samples.day)));
+      QVERIFY2(samples.twilight > 0, qPrintable(QString::number(view)));
+      QCOMPARE(m_gl->device().takeErrors(), QString());
+    }
+    m_gl->makeCurrent();
+    m_renderer->setVectorLayers({});
+    m_renderer->setElevationProvider(nullptr);
+    m_renderer->setTerrain(false, 1.0);
+    m_renderer->setImageryProvider(nullptr);
+    m_renderer->setStyle(ts::GlobeStyle());
   }
 
   void tiltedMapShowsRelief()

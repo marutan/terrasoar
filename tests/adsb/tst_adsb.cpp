@@ -1029,6 +1029,7 @@ void TestAdsb::layerJson()
   ts::AircraftStyle style;
   style.color = QColor(10, 20, 30, 200);
   style.labelAltitude = true;
+  style.labelScale = 1.5;
   style.dropLines = true;
   style.trail.mode = ts::TrailMode::All;
   style.colouring = ts::TrailColouring::VerticalRate;
@@ -1043,6 +1044,13 @@ void TestAdsb::layerJson()
   QVERIFY(ts::AircraftStyle::fromJson(QJsonObject()) == ts::AircraftStyle());
   QCOMPARE(back.trailOf(0xABC002U).mode, ts::TrailMode::Off);
   QCOMPARE(back.trailOf(0xABC003U).mode, ts::TrailMode::All);
+  QCOMPARE(back.labelScale, 1.5);
+  // The text size is held between half and four times the normal.
+  QJsonObject huge = style.toJson();
+  huge.insert(QStringLiteral("labelScale"), 10.0);
+  QCOMPARE(ts::AircraftStyle::fromJson(huge).labelScale, 4.0);
+  huge.insert(QStringLiteral("labelScale"), 0.1);
+  QCOMPARE(ts::AircraftStyle::fromJson(huge).labelScale, 0.5);
 }
 
 void TestAdsb::styleFilters()

@@ -272,8 +272,14 @@ public:
     return m_requestedProjection;
   }
 
-  /** Returns how the flat map lies in front of the camera. */
-  MapFrame mapFrame() const;
+  /**
+   * Returns how the flat map lies in front of the camera. On a tilted map
+   * with terrain, @p terrainHeightM is how high the terrain may rise
+   * (exaggerated): the footprint then also takes in the terrain drawn in
+   * relief up to that height times mapReliefForTilt(), which can be in
+   * view where the plane below it isn't (near the bottom of the view).
+   */
+  MapFrame mapFrame(double terrainHeightM = 0.0) const;
 
   /**
    * Returns the largest range of the flat map: the view is then as wide
@@ -458,7 +464,8 @@ public:
 
 private:
   void update();
-  void addFootprint(MapFrame& frame) const;
+  void addFootprint(MapFrame& frame, double reliefM) const;
+  std::vector<MapPoint> footprintAt(const MapFrame& frame, double raiseM) const;
   void keepAboveMapRelief(CameraPose& pose) const;
   double mapReliefBelowEyeM(const CameraPose& pose) const;
   double mapRangeLimitM(double latDeg, double lonDeg) const;

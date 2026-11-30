@@ -54,10 +54,12 @@ HEADERS += \
     $$PWD/src/elevationprofiledialog.h \
     $$PWD/src/featureinfowindow.h \
     $$PWD/src/globeview.h \
+    $$PWD/src/labelimage.h \
     $$PWD/src/layertreedock.h \
     $$PWD/src/mainwindow.h \
     $$PWD/src/navigationoverlay.h \
     $$PWD/src/newregiondialog.h \
+    $$PWD/src/nightpropertiesdialog.h \
     $$PWD/src/offlineregionmanager.h \
     $$PWD/src/packmanager.h \
     $$PWD/src/packmanagerdialog.h \
@@ -103,6 +105,7 @@ SOURCES += \
     $$PWD/src/elevationprofiledialog.cpp \
     $$PWD/src/featureinfowindow.cpp \
     $$PWD/src/globeview.cpp \
+    $$PWD/src/labelimage.cpp \
     $$PWD/src/layertreedock.cpp \
     $$PWD/src/mainwindow.cpp \
     $$PWD/src/mainwindowaircraft.cpp \
@@ -113,6 +116,7 @@ SOURCES += \
     $$PWD/src/mainwindowships.cpp \
     $$PWD/src/navigationoverlay.cpp \
     $$PWD/src/newregiondialog.cpp \
+    $$PWD/src/nightpropertiesdialog.cpp \
     $$PWD/src/offlineregionmanager.cpp \
     $$PWD/src/packmanager.cpp \
     $$PWD/src/packmanagerdialog.cpp \

@@ -26,7 +26,13 @@
 #define TS_GLOBE_GLOBEUNIFORMS_H
 
 #include <array>
+#include <cmath>
 #include <cstdint>
+
+#include <QByteArray>
+
+#include "ts/maths/angles.h"
+#include "ts/orbits/sun.h"
 
 namespace ts::globe_detail
 {
@@ -255,6 +261,34 @@ layout(std140) uniform Graticule {
   vec4 graticuleParams; // line width (device px), opacity
 };
 )";
+
+/**
+ * The night side's block (a day-and-night layer); bound at
+ * graticuleBinding, laid out as the Graticule block. tsNight() is how
+ * much of the night colour a surface point with normal n gets: none in
+ * daylight, rising from sunset (the Sun's elevation −0.833°) to full at
+ * the end of nautical twilight (−12°). The two sines are #defined first.
+ */
+inline const char* const nightBlockGlsl = R"(
+layout(std140) uniform Night {
+  vec4 nightColor; // premultiplied, at full night
+  vec4 sunDir;     // xyz: unit vector to the Sun (ECEF axes)
+};
+float tsNight(vec3 n)
+{
+  return 1.0 - smoothstep(TS_SIN_NIGHT, TS_SIN_SUNSET, dot(n, sunDir.xyz));
+}
+)";
+
+/** The sines of the Sun's elevation that nightBlockGlsl needs. */
+inline QByteArray nightDefinesGlsl()
+{
+  return "#define TS_SIN_NIGHT " +
+         QByteArray::number(std::sin(degToRad(nightElevationDeg)), 'g', 9) +
+         "\n#define TS_SIN_SUNSET " +
+         QByteArray::number(std::sin(degToRad(sunsetElevationDeg)), 'g', 9) +
+         "\n";
+}
 
 /** Grid lines for the graticule, from a coordinate in degrees. */
 inline const char* const gridLinesGlsl = R"(

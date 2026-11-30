@@ -115,9 +115,10 @@ The legend is in the layer's properties.
 
 Right-click the layer and choose **Ship Layer Properties…**:
 
-- **Colour**: by ship type, or one colour for the layer; the **size**;
-  **labels** (with speeds, with destinations); **course vectors** of up
-  to two hours.
+- **Colour**: by ship type, or one colour for the layer; the **marker
+  size**; **labels** (with speeds, with destinations) and their **text
+  size** (50 % to 400 % of the program's normal text); **course vectors**
+  of up to two hours.
 - **Shown at least for**: the shortest time a ship stays drawn after its
   last report.
 - **Trails**: **Off**, **a time span before the clock**, or **all the

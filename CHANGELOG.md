@@ -7,6 +7,35 @@ All notable changes to Terra Soar. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- File → Save Image… saves the globe or map as it is shown now (with its
+  labels, scale bar and credits, without the navigation controls) to a PNG
+  file at the screen's full resolution.
+- A Day and Night layer (Add Layer → Day and Night) darkens the night
+  side of the Earth on the globe and the map, from sunset through twilight
+  to full night where the Sun is 12° below the horizon. It follows the
+  program's clock, and its Properties set how dark the night side is (60 %
+  by default).
+- Space and C move the view straight up and down, looking the same way,
+  and two new navigation controls under the tilt arc, Move up and Move
+  down, do the same (a click doubles or halves the height; held, they
+  keep going). Looking straight down this is the same as zooming; tilted,
+  the view slides ahead as you rise, keeping the ground below you.
+- Satellite, ship and aircraft layers have a text size in their
+  Properties, beside the marker size, for the names and labels drawn by
+  their markers (50 % to 400 % of the program's normal text).
+
+### Fixed
+
+- Labels on the globe and map (aircraft, ships, satellites and KML
+  places) are drawn whole and smooth: thin strokes of their letters no
+  longer lose pixels, which made them hard to read. They are also quicker
+  to draw.
+- On a tilted map with the terrain on, the ground near the bottom of the
+  view is no longer missing, which showed the background as if looking
+  under the terrain (as on the globe before 0.0.7).
+
 ## [0.0.7] – 2026-11-30
 
 ### Added

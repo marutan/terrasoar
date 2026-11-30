@@ -53,6 +53,7 @@ struct VectorLayerDraw {
   enum class Kind {
     Features,  ///< Features from a provider.
     Graticule, ///< The generated graticule (drawn by GlobeRenderer).
+    Night,     ///< The night side, darkened (drawn by GlobeRenderer).
   };
   /** What the layer is. */
   Kind kind = Kind::Features;
@@ -62,6 +63,8 @@ struct VectorLayerDraw {
   VectorStyle style;
   /** Effective opacity (product of the tree's). */
   double alpha = 1.0;
+  /** Night: the night side's darkness, 0 (none) to 1 (black). */
+  double nightOpacity = 0.0;
 };
 
 /** Counters for the debug overlay and tests. */

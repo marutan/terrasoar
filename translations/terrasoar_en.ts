@@ -1088,10 +1088,6 @@
             <translation>Colour:</translation>
         </message>
         <message>
-            <source>Size:</source>
-            <translation>Size:</translation>
-        </message>
-        <message>
             <source>Labels:</source>
             <translation>Labels:</translation>
         </message>
@@ -1142,6 +1138,22 @@
         <message>
             <source>Colour of %1</source>
             <translation>Colour of %1</translation>
+        </message>
+        <message>
+            <source> %</source>
+            <translation> %</translation>
+        </message>
+        <message>
+            <source>The labels' size, as a share of the program's normal text size</source>
+            <translation>The labels' size, as a share of the program's normal text size</translation>
+        </message>
+        <message>
+            <source>Marker size:</source>
+            <translation>Marker size:</translation>
+        </message>
+        <message>
+            <source>Text size:</source>
+            <translation>Text size:</translation>
         </message>
     </context>
     <context>
@@ -1323,6 +1335,10 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>Terrain</source>
             <translation>Terrain</translation>
+        </message>
+        <message>
+            <source>Day and Night</source>
+            <translation>Day and Night</translation>
         </message>
     </context>
     <context>
@@ -3790,6 +3806,34 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <source>Rotate Overlay</source>
             <translation>Rotate Overlay</translation>
         </message>
+        <message>
+            <source>Save &amp;Image…</source>
+            <translation>Save &amp;Image…</translation>
+        </message>
+        <message>
+            <source>Save the globe or map as it is shown now to a PNG image</source>
+            <translation>Save the globe or map as it is shown now to a PNG image</translation>
+        </message>
+        <message>
+            <source>There is no view to save: OpenGL isn't available.</source>
+            <translation>There is no view to save: OpenGL isn't available.</translation>
+        </message>
+        <message>
+            <source>Couldn't save the image to %1.</source>
+            <translation>Couldn't save the image to %1.</translation>
+        </message>
+        <message>
+            <source>Save Image</source>
+            <translation>Save Image</translation>
+        </message>
+        <message>
+            <source>PNG images (*.png)</source>
+            <translation>PNG images (*.png)</translation>
+        </message>
+        <message>
+            <source>Saved the image to %1</source>
+            <translation>Saved the image to %1</translation>
+        </message>
     </context>
     <context>
         <name>ts::NavigationOverlay</name>
@@ -3908,6 +3952,22 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>Tilt up, towards the horizon and on the globe beyond it; hold to keep tilting (R)</source>
             <translation>Tilt up, towards the horizon and on the globe beyond it; hold to keep tilting (R)</translation>
+        </message>
+        <message>
+            <source>Move up</source>
+            <translation>Move up</translation>
+        </message>
+        <message>
+            <source>Rise straight up, looking the same way; hold to keep rising (Space)</source>
+            <translation>Rise straight up, looking the same way; hold to keep rising (Space)</translation>
+        </message>
+        <message>
+            <source>Move down</source>
+            <translation>Move down</translation>
+        </message>
+        <message>
+            <source>Sink straight down, looking the same way; hold to keep sinking (C)</source>
+            <translation>Sink straight down, looking the same way; hold to keep sinking (C)</translation>
         </message>
     </context>
     <context>
@@ -4045,6 +4105,29 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>&lt;b&gt;More than %1 tiles: too many.&lt;/b&gt; Choose fewer levels or a smaller area.</source>
             <translation>&lt;b&gt;More than %1 tiles: too many.&lt;/b&gt; Choose fewer levels or a smaller area.</translation>
+        </message>
+    </context>
+    <context>
+        <name>ts::NightPropertiesDialog</name>
+        <message>
+            <source>Properties of %1</source>
+            <translation>Properties of %1</translation>
+        </message>
+        <message>
+            <source>&amp;Night side opacity:</source>
+            <translation>&amp;Night side opacity:</translation>
+        </message>
+        <message>
+            <source> %</source>
+            <translation> %</translation>
+        </message>
+        <message>
+            <source>How dark the night is: 0 % leaves it as by day, 100 % makes it black</source>
+            <translation>How dark the night is: 0 % leaves it as by day, 100 % makes it black</translation>
+        </message>
+        <message>
+            <source>The night side follows the program's clock. It darkens from sunset, through twilight, to this opacity where the Sun is 12° below the horizon.</source>
+            <translation>The night side follows the program's clock. It darkens from sunset, through twilight, to this opacity where the Sun is 12° below the horizon.</translation>
         </message>
     </context>
     <context>
@@ -5102,6 +5185,18 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <source> days</source>
             <translation> days</translation>
         </message>
+        <message>
+            <source>T&amp;ext size:</source>
+            <translation>T&amp;ext size:</translation>
+        </message>
+        <message>
+            <source> %</source>
+            <translation> %</translation>
+        </message>
+        <message>
+            <source>The names' size, as a share of the program's normal text size</source>
+            <translation>The names' size, as a share of the program's normal text size</translation>
+        </message>
     </context>
     <context>
         <name>ts::Sgp4</name>
@@ -5692,10 +5787,6 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <translation>Colour:</translation>
         </message>
         <message>
-            <source>Size:</source>
-            <translation>Size:</translation>
-        </message>
-        <message>
             <source>Labels:</source>
             <translation>Labels:</translation>
         </message>
@@ -5746,6 +5837,22 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>Colour of %1</source>
             <translation>Colour of %1</translation>
+        </message>
+        <message>
+            <source> %</source>
+            <translation> %</translation>
+        </message>
+        <message>
+            <source>The labels' size, as a share of the program's normal text size</source>
+            <translation>The labels' size, as a share of the program's normal text size</translation>
+        </message>
+        <message>
+            <source>Marker size:</source>
+            <translation>Marker size:</translation>
+        </message>
+        <message>
+            <source>Text size:</source>
+            <translation>Text size:</translation>
         </message>
     </context>
     <context>

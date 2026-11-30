@@ -269,6 +269,12 @@ std::vector<std::uint16_t> tileMeshStripIndices(int32_t segments)
   return indices;
 }
 
+int32_t tileMeshGridIndexCount(int32_t segments)
+{
+  const int32_t n = clampSegments(segments);
+  return 6 * n * n;
+}
+
 std::vector<std::uint16_t> tileMeshIndices(int32_t segments)
 {
   const int32_t n = clampSegments(segments);
