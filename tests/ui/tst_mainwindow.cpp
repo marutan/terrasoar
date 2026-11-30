@@ -6605,11 +6605,12 @@ private slots:
     QVERIFY(menu->findChild<QAction*>(QStringLiteral("nightPropertiesAction")));
     QVERIFY(
         !menu->findChild<QAction*>(QStringLiteral("vectorPropertiesAction")));
-    // Shown, the clock ticks for it.
-    QVERIFY(
-        QTest::qWaitFor([&]() { return window.clock()->isTicking(); }, 5000));
     ts::GlobeView* globe = globeOf(window);
     if (globe != nullptr) {
+      // Shown, the clock ticks for it (without a view nothing is drawn, so
+      // nothing needs the ticks).
+      QVERIFY(
+          QTest::qWaitFor([&]() { return window.clock()->isTicking(); }, 5000));
       const std::vector<ts::VectorLayerDraw>& draws = globe->vectorDraws();
       QVERIFY(std::any_of(
           draws.begin(), draws.end(), [](const ts::VectorLayerDraw& draw) {
