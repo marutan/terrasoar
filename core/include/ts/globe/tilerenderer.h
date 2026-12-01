@@ -353,6 +353,7 @@ private:
    * allows (or its parent was split last frame); counts @p builds down.
    */
   bool meshReady(TileKey key, int32_t& builds);
+  bool imagesReadyToMerge(TileKey key) const;
   struct GpuMesh;
   struct GpuImage;
   struct Source;
@@ -391,8 +392,12 @@ private:
   neededImages(const std::vector<TileKey>& drawn);
   bool showsFinerThanStandIn(Source& source, TileKey key,
                              int32_t coarseLevel) const;
+  void requestMergingImages(Source& source, const std::vector<TileKey>& merging,
+                            std::unordered_set<TileKey, TileKeyHash>& seen,
+                            std::vector<TileLoadRequest>& requests);
   void requestSourceImages(Source& source, const std::vector<TileKey>& drawn,
                            const std::vector<bool>& wantedHere,
+                           const std::vector<TileKey>& merging,
                            bool holdDetail);
   void bindImages();
   static void setMercatorImage(LayerImage& image, TileKey imageKey);
@@ -435,6 +440,11 @@ private:
   std::unordered_map<TileKey, std::unique_ptr<GpuMesh>, TileKeyHash> m_meshes;
   /** What the last selection split (see TileSelectionMemory). */
   TileSelectionMemory m_refined;
+  /**
+   * Tiles the last selection kept split until their own images are here
+   * (TileSelection::merging).
+   */
+  std::vector<TileKey> m_merging;
   std::shared_ptr<ElevationProvider> m_elevation;
   std::unique_ptr<HeightTileLoader> m_heightLoader;
   LruCache<TileKey, std::shared_ptr<const HeightTile>, TileKeyHash> m_heights;

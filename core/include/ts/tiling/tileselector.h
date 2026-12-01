@@ -84,6 +84,15 @@ struct TileSelectionSettings {
    * detail and its own, coarser image, frame by frame.
    */
   double keepRefinedFraction = 0.75;
+  /**
+   * A tile split in the last selection whose own data isn't here yet
+   * (TileSelector::select()'s isMergeReady) stays split until its error
+   * falls below this fraction of maximumScreenSpaceErrorPx, and is listed
+   * in TileSelection::merging to be loaded. Moving away, a tile going back
+   * from its children's detail to its own image would otherwise show a
+   * much coarser stand-in until that image arrives.
+   */
+  double keepUnreadyFraction = 0.25;
 };
 
 /** A tile that should be loaded, with what makes it urgent. */
@@ -108,6 +117,12 @@ struct TileSelection {
    * first (coarse tiles before their children), then the nearest.
    */
   std::vector<TileLoadRequest> load;
+  /**
+   * Tiles kept split only because their own data isn't here yet
+   * (TileSelectionSettings::keepUnreadyFraction): load it, so they can go
+   * back to it.
+   */
+  std::vector<TileKey> merging;
   /** Tiles looked at during the traversal (for statistics and tests). */
   int32_t visited = 0;
 };
@@ -161,11 +176,16 @@ public:
    * can be drawn now (its data is on the GPU). @p wasRefined, if given,
    * tells whether a tile was split last time: it then stays split down to
    * TileSelectionSettings::keepRefinedFraction of the error limit.
+   * @p isMergeReady, if given, tells whether a tile split last time has
+   * what drawing it whole instead of its children needs (its own image):
+   * until then it stays split down to
+   * TileSelectionSettings::keepUnreadyFraction of the limit.
    */
-  TileSelection
-  select(const Camera& camera,
-         const std::function<bool(const TileKey&)>& isRenderable,
-         const std::function<bool(const TileKey&)>& wasRefined = nullptr) const;
+  TileSelection select(
+      const Camera& camera,
+      const std::function<bool(const TileKey&)>& isRenderable,
+      const std::function<bool(const TileKey&)>& wasRefined = nullptr,
+      const std::function<bool(const TileKey&)>& isMergeReady = nullptr) const;
 
   /** Returns true if any part of @p key may be seen from @p camera. */
   static bool isVisible(const Camera& camera, TileKey key);
@@ -216,7 +236,8 @@ private:
   static double loadDistanceM(const View& view, TileKey key,
                               const TileBounds& bounds);
   double screenSpaceErrorPx(const View& view, TileKey key) const;
-  bool wantsRefinement(const View& view, TileKey key) const;
+  bool wantsRefinement(const View& view, TileKey key,
+                       TileSelection& selection) const;
   bool refine(const View& view, TileKey key, bool renderable,
               const std::function<bool(const TileKey&)>& isRenderable,
               TileSelection& selection) const;

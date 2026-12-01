@@ -1081,11 +1081,15 @@ bool TileRenderer::requestCoarserImage(
 void TileRenderer::requestSourceImages(Source& source,
                                        const std::vector<TileKey>& drawn,
                                        const std::vector<bool>& wantedHere,
+                                       const std::vector<TileKey>& merging,
                                        bool holdDetail)
 {
   std::vector<TileLoadRequest> requests;
   std::unordered_set<TileKey, TileKeyHash> seen;
   for (int32_t pass = 0; pass < (holdDetail ? 1 : 2); ++pass) {
+    if (pass == 1 || holdDetail) {
+      requestMergingImages(source, merging, seen, requests);
+    }
     for (std::size_t t = 0; t < drawn.size(); ++t) {
       if (!wantedHere[t]) {
         continue;
@@ -1107,6 +1111,21 @@ void TileRenderer::requestSourceImages(Source& source,
   }
   m_statistics.requested += static_cast<int32_t>(requests.size());
   source.loader->setRequests(requests);
+}
+
+void TileRenderer::requestMergingImages(
+    Source& source, const std::vector<TileKey>& merging,
+    std::unordered_set<TileKey, TileKeyHash>& seen,
+    std::vector<TileLoadRequest>& requests)
+{
+  // Tiles kept split until their own images are here (moving away): even
+  // while the camera moves fast, since each replaces four detailed ones
+  // and is coarser than what is on the screen.
+  for (const TileKey& key : merging) {
+    if (sourceKey(source, key) == key) {
+      requestSourceImage(source, key, seen, requests);
+    }
+  }
 }
 
 void TileRenderer::requestSourceImage(
@@ -1157,7 +1176,8 @@ void TileRenderer::requestImages(const Camera& camera)
       neededImages(drawn);
   m_seekingCoarser = false;
   for (const std::unique_ptr<Source>& source : m_sources) {
-    requestSourceImages(*source, drawn, needed.at(source.get()), holdDetail);
+    requestSourceImages(*source, drawn, needed.at(source.get()), m_merging,
+                        holdDetail);
   }
 }
 
@@ -1303,6 +1323,30 @@ bool TileRenderer::meshReady(TileKey key, int32_t& builds)
   return true;
 }
 
+bool TileRenderer::imagesReadyToMerge(TileKey key) const
+{
+  // Drawn whole instead of its children, @p key shows its own images, or
+  // where it has none yet a coarser stand-in: wait while a shown layer has
+  // detail on the children that it would lose. Not for an image the
+  // server failed to give, nor past a source's deepest level (the
+  // children are drawn with the same image).
+  for (const Layer& layer : m_layers) {
+    const Source& source = *layer.source;
+    if (effectiveAlpha(layer) <= 0.0 || sourceKey(source, key) != key ||
+        source.images.count(key) != 0 || source.loader->hasFailed(key)) {
+      continue;
+    }
+    for (int32_t i = 0; i < 4; ++i) {
+      const std::unordered_map<TileKey, GpuImage, TileKeyHash>::const_iterator
+          child = source.images.find(sourceKey(source, key.child(i)));
+      if (child != source.images.end() && child->second.texture) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 double TileRenderer::surfaceSagM() const
 {
   if (m_drawTiles.empty()) {
@@ -1365,7 +1409,8 @@ void TileRenderer::prepare(const Camera& camera)
   const std::function<bool(const TileKey&)> wasRefined = m_refined.callback();
   const TileSelection selection = m_selector.select(
       camera, [this, &builds](TileKey key) { return meshReady(key, builds); },
-      wasRefined);
+      wasRefined, [this](TileKey key) { return imagesReadyToMerge(key); });
+  m_merging = selection.merging;
   m_drawTiles.reserve(selection.render.size());
   const MapFrame frame = m_morph > 0.0 ? camera.mapFrame() : MapFrame();
   for (const TileKey& key : selection.render) {

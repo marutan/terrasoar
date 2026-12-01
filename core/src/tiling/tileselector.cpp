@@ -514,6 +514,8 @@ struct TileSelector::View {
   double terrainHeightM = 0.0;
   /** Whether a tile was split last time; null if not known. */
   const std::function<bool(const TileKey&)>* wasRefined = nullptr;
+  /** Whether a tile split last time can be drawn whole; null if not known. */
+  const std::function<bool(const TileKey&)>* isMergeReady = nullptr;
 
   /**
    * The view of @p viewCamera (on the map if @p forceMap), with terrain up
@@ -828,12 +830,14 @@ void TileSelector::orderFromViewCentre(const Camera& camera,
 TileSelection TileSelector::select(
     const Camera& camera,
     const std::function<bool(const TileKey&)>& isRenderable,
-    const std::function<bool(const TileKey&)>& wasRefined) const
+    const std::function<bool(const TileKey&)>& wasRefined,
+    const std::function<bool(const TileKey&)>& isMergeReady) const
 // NOLINTEND(bugprone-easily-swappable-parameters)
 {
   TileSelection selection;
   View view(camera, false, m_settings.terrainHeightM);
   view.wasRefined = wasRefined ? &wasRefined : nullptr;
+  view.isMergeReady = isMergeReady ? &isMergeReady : nullptr;
   for (const TileKey& root : TileKey::roots()) {
     visit(view, root, isRenderable, selection);
   }
@@ -865,7 +869,7 @@ void TileSelector::visit(
     return;
   }
   const bool renderable = isRenderable(key);
-  if (wantsRefinement(view, key) &&
+  if (wantsRefinement(view, key, selection) &&
       refine(view, key, renderable, isRenderable, selection)) {
     return;
   }
@@ -889,7 +893,8 @@ double TileSelector::loadDistanceM(const View& view, TileKey key,
                   0.0);
 }
 
-bool TileSelector::wantsRefinement(const View& view, TileKey key) const
+bool TileSelector::wantsRefinement(const View& view, TileKey key,
+                                   TileSelection& selection) const
 {
   if (key.level >= TileKey::maximumLevel) {
     return false;
@@ -916,12 +921,33 @@ bool TileSelector::wantsRefinement(const View& view, TileKey key) const
   if (key.level >= m_settings.maximumLevel) {
     return false;
   }
-  // Split last time: stays split a little below the limit (hysteresis).
+  // Split last time: stays split a little below the limit (hysteresis),
+  // and further below while its own image isn't here (moving away, its
+  // children's detail rather than a coarse stand-in until it arrives).
   const double error = screenSpaceErrorPx(view, key);
   const double limit = m_settings.maximumScreenSpaceErrorPx;
-  return error > limit || (view.wasRefined != nullptr &&
-                           error > m_settings.keepRefinedFraction * limit &&
-                           (*view.wasRefined)(key));
+  if (error > limit) {
+    return true;
+  }
+  if (view.wasRefined == nullptr || !(*view.wasRefined)(key)) {
+    return false;
+  }
+  if (error > m_settings.keepRefinedFraction * limit) {
+    return true;
+  }
+  // One level a frame: its children go back to their own images first
+  // (one of them kept split for its image, this tile mustn't skip it).
+  for (int32_t i = 0; i < 4; ++i) {
+    if ((*view.wasRefined)(key.child(i))) {
+      return true;
+    }
+  }
+  if (error > m_settings.keepUnreadyFraction * limit &&
+      view.isMergeReady != nullptr && !(*view.isMergeReady)(key)) {
+    selection.merging.push_back(key);
+    return true;
+  }
+  return false;
 }
 
 bool TileSelector::refine(
