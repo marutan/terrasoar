@@ -3836,6 +3836,13 @@ private slots:
     const Shape level = measure(draw(side, 0.0, 0.0));
     const Shape climbing = measure(climbingImage);
     const Shape descending = measure(draw(side, 0.0, -30.0));
+    // From low down at either side (5° above its level), its wings stay
+    // level: it is seen nearly edge on, flat and wide, not banked towards
+    // the eye.
+    const Shape lowWest =
+        measure(draw(ts::CameraPose{45.0, 10.0, 2.0e5, 270.0, 85.0}, 0.0, 0.0));
+    const Shape lowEast =
+        measure(draw(ts::CameraPose{45.0, 10.0, 2.0e5, 90.0, 85.0}, 0.0, 0.0));
     QCOMPARE(m_gl->device().takeErrors(), QString());
     const QString output = qEnvironmentVariable("TS_GOLDEN_OUTPUT");
     if (!output.isEmpty()) {
@@ -3856,6 +3863,15 @@ private slots:
              qPrintable(QString::number(level.axisDeg)));
     QVERIFY(climbing.axisDeg > level.axisDeg + 12.0);
     QVERIFY(descending.axisDeg < level.axisDeg - 12.0);
+    for (const Shape& low : {lowWest, lowEast}) {
+      QVERIFY2(low.pixels > 20 && low.height < 0.3 * low.width,
+               qPrintable(QStringLiteral("%1 px, %2 x %3")
+                              .arg(low.pixels)
+                              .arg(low.width)
+                              .arg(low.height)));
+      QVERIFY2(std::abs(low.axisDeg) < 5.0,
+               qPrintable(QString::number(low.axisDeg)));
+    }
   }
 
   void trailsCutByTime()

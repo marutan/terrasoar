@@ -201,9 +201,9 @@ so aircraft stay visible at any range.
   from the vertical rate over the ground speed, within ±60°), its wings
   level, scaled so it is as many pixels across as seen from above. The
   view's perspective foreshortens it, so with the view tilted it flies
-  along its trail. Seen nearly edge on (its face within 30° of the line
-  of sight) it banks about its nose towards the eye, just enough to stay
-  readable. From straight above it is as before.
+  along its trail. Its wings stay level however the view turns about it:
+  seen edge on from its own height it narrows to a line, as the aircraft
+  would. From straight above it is as before.
 - On the map (and during the morph) it is turned on the screen to the
   heading: the direction between the placed point and one a kilometre on
   along the ground.
