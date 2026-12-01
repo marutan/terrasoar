@@ -326,7 +326,7 @@ void main()
   // An aircraft on the globe: flat in 3D at its point, nose along its path
   // (its climb too), wings level, as many pixels across as above it, and
   // seen in perspective, so a tilted view sees it flying along its trail.
-  // Seen nearly edge on it banks towards the eye, enough to stay readable.
+  // Its wings stay level however the view turns about it.
   if (heading.w > 0.5 && heading.w < 1.5 && morph.x <= 0.0
       && dot(heading.xyz, heading.xyz) > 0.0) {
     vec3 forward = normalize(heading.xyz);
@@ -336,20 +336,6 @@ void main()
       wing = cross(forward, vec3(0.0, 0.0, 1.0));
     }
     wing = normalize(wing);
-    vec3 normal = cross(wing, forward);
-    vec3 toEye = normalize(-offset);
-    vec3 across = toEye - forward * dot(toEye, forward);
-    if (dot(across, across) > 1e-8) {
-      across = normalize(across);
-      const float least = 0.5;
-      float facing = dot(normal, across);
-      vec3 rest = normal - facing * across;
-      if (abs(facing) < least && dot(rest, rest) > 1e-8) {
-        normal = (facing < 0.0 ? -least : least) * across
-               + sqrt(1.0 - least * least) * normalize(rest);
-        wing = normalize(cross(forward, normal));
-      }
-    }
     vec3 at = offset + (wing * offsetPx.x + forward * offsetPx.y) * metresPerPx;
     vec4 placed = viewProjection * vec4(at, 1.0);
     if (placed.w > 0.0) {

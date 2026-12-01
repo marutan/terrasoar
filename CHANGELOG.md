@@ -28,6 +28,9 @@ All notable changes to Terra Soar. The format follows
 
 ### Fixed
 
+- In the 3D view an aircraft's wings now stay level as the view turns
+  around it; they no longer tilt towards the viewer when it is seen from
+  low down at the side.
 - Labels on the globe and map (aircraft, ships, satellites and KML
   places) are drawn whole and smooth: thin strokes of their letters no
   longer lose pixels, which made them hard to read. They are also quicker
