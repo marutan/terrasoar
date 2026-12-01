@@ -392,8 +392,7 @@ private:
   neededImages(const std::vector<TileKey>& drawn);
   bool showsFinerThanStandIn(Source& source, TileKey key,
                              int32_t coarseLevel) const;
-  void requestMergingImages(Source& source,
-                            const std::vector<TileKey>& merging,
+  void requestMergingImages(Source& source, const std::vector<TileKey>& merging,
                             std::unordered_set<TileKey, TileKeyHash>& seen,
                             std::vector<TileLoadRequest>& requests);
   void requestSourceImages(Source& source, const std::vector<TileKey>& drawn,
