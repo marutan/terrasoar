@@ -28,6 +28,11 @@ All notable changes to Terra Soar. The format follows
 
 ### Fixed
 
+- Moving back over imagery (tilted, say), tiles no longer flick to a much
+  coarser image for a moment where the detail steps down a level: the
+  finer tiles stay until the coarser tile's own image is here, and that
+  image is fetched even while the camera is moving.
+
 - In the 3D view an aircraft's wings now stay level as the view turns
   around it; they no longer tilt towards the viewer when it is seen from
   low down at the side.

@@ -598,6 +598,70 @@ private slots:
     QCOMPARE(remembering, 0);
   }
 
+  void selectionKeepsDetailMovingAway()
+  {
+    // Moving back, tilted, a tile split last frame went back to its own
+    // image once below keepRefinedFraction of the limit; with that image
+    // evicted (or never fetched while the camera moved fast) a stand-in
+    // several levels coarser showed until it arrived. Told the image isn't
+    // here, the selector keeps the tile split down to keepUnreadyFraction
+    // and lists it to be loaded; once here, it goes back as before.
+    const ts::TileSelector selector;
+    const double limit = selector.settings().maximumScreenSpaceErrorPx;
+    const double unready = selector.settings().keepUnreadyFraction;
+    struct Result {
+      int32_t drops = 0;
+      int32_t merging = 0;
+      int32_t mergingOverLimit = 0;
+    };
+    const std::function<Result(bool)> moveBack = [&](bool ready) {
+      ts::TileSelectionMemory memory;
+      std::unordered_set<ts::TileKey, ts::TileKeyHash> drawnBefore;
+      Result result;
+      const std::function<bool(const ts::TileKey&)> mergeReady =
+          [ready](ts::TileKey) { return ready; };
+      for (int32_t frame = 0; frame < 100; ++frame) {
+        const ts::Camera camera = makeCamera(ts::CameraPose{
+            45.0, 10.0, 5.0e3 * std::pow(1.01, frame), 0.0, 45.0});
+        memory.startFrame(camera);
+        const ts::TileSelection selection = selector.select(
+            camera, everythingRenderable, memory.callback(), mergeReady);
+        memory.remember(selection.render);
+        result.merging += static_cast<int32_t>(selection.merging.size());
+        std::unordered_set<ts::TileKey, ts::TileKeyHash> drawn;
+        for (const ts::TileKey& key : selection.render) {
+          drawn.insert(key);
+          bool childrenBefore = false;
+          for (int32_t i = 0; i < 4; ++i) {
+            childrenBefore =
+                childrenBefore || drawnBefore.count(key.child(i)) != 0;
+          }
+          if (childrenBefore && selector.screenSpaceErrorPx(camera, key) >
+                                    unready * limit * 1.01) {
+            ++result.drops;
+          }
+        }
+        for (const ts::TileKey& key : selection.merging) {
+          if (selector.screenSpaceErrorPx(camera, key) > limit) {
+            ++result.mergingOverLimit;
+          }
+        }
+        drawnBefore = drawn;
+      }
+      return result;
+    };
+    const Result whenReady = moveBack(true);
+    const Result whenNot = moveBack(false);
+    qInfo("moving back, tiles going back to their own image early: %d with "
+          "images here, %d without (%d kept split to load them)",
+          whenReady.drops, whenNot.drops, whenNot.merging);
+    QVERIFY(whenReady.drops > 5);
+    QCOMPARE(whenReady.merging, 0);
+    QCOMPARE(whenNot.drops, 0);
+    QVERIFY(whenNot.merging > 0);
+    QCOMPARE(whenNot.mergingOverLimit, 0);
+  }
+
   void selectionMemoryForgetsJumps()
   {
     // The memory holds the drawn tiles' ancestors; turning a little keeps

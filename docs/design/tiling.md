@@ -106,6 +106,24 @@ same way. Turning a degree a frame
 at 80° tilt, 91 tiles dropped detail near the limit before, none after
 (`tests/tiling`).
 
+**Keeping detail while moving away.** Going back from its children to
+its own image, a tile often had no image of its own any more (evicted
+since it was last drawn, and not fetched while the camera moves fast,
+when only stand-ins are), so a stand-in several levels coarser showed
+until it arrived: moving forwards was smooth, moving back flickered. So
+the selector is also told whether a tile split last frame can be drawn
+whole (`select()`'s `isMergeReady`: the imagery renderer answers no
+while a shown layer has an image on one of its children but none for the
+tile itself, not failed). Such a tile stays split until its error falls
+below `TileSelectionSettings::keepUnreadyFraction` (0.25) of the limit,
+and is listed in `TileSelection::merging`, whose images are fetched even
+while the camera moves (each replaces four detailed ones). A tile split
+last frame also stays split while one of its children was: detail steps
+down one level a frame, never skipping a tile held for its image.
+Moving back at 45° tilt from 5 km with the images there, 17 tiles go
+back above a quarter of the limit, as before; with them missing, none do
+(`tests/tiling`).
+
 `tests/tiling` checks, for cameras from a whole-globe view to a tilted
 view of a city: every pixel showing the globe is covered by a selected
 tile, no selected tile contains another, every drawn tile's error is
