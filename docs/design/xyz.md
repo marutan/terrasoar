@@ -103,6 +103,13 @@ Esri's ArcGIS Online basemaps under Esri's terms of use; they forbid
 bulk downloads too. Their deepest zooms are where real tiles stop: past
 them Esri serves a "Map data not yet available" picture (Terrain Base
 goes deeper only in the United States, so it stops at 9).
+The National Library of Scotland's georeferenced maps (three historical
+world maps and twenty "UK - NLS" layers: `mapseries-tilesets.s3.amazonaws.com`
+and `geo.nls.uk`, also at the project owner's request) are free for
+personal, non-commercial use with credit to the Library, and charged for
+commercial use; they forbid bulk downloads. Their zooms are where tiles
+stopped when probed on 2026-12-02; the UK layers have no zoom 0, so they
+start at 1.
 
 The network client sends Terra Soar's own User-Agent with every request,
 as OpenStreetMap's tile policy requires.

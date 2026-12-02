@@ -60,6 +60,10 @@ your own work.
 | ESRI - World Street Map | Esri's street map |
 | ESRI - World Terrain Base | A plain background of relief and sea floor, for other data |
 | ESRI - World Topo Map | Esri's topographic map |
+| World Map - 1790 - Arrowsmith | Arrowsmith's map of the world, 1790 |
+| World Map - 1881 - Bartholomew | Bartholomew's map of the world, 1881 |
+| World Map - 1920 - Times Survey Atlas | The world from the Times Survey Atlas, 1920 |
+| UK - NLS - … (20 entries) | Historical maps and air photographs of Great Britain and Ireland, 1789–1975, and Ordnance Survey's open data, from the National Library of Scotland |
 
 OpenStreetMap's and OpenTopoMap's tile servers are run by volunteers on
 donated resources. Their terms allow looking at the map, not downloading
@@ -74,6 +78,13 @@ offline regions either.
 The ESRI entries are Esri's ArcGIS Online basemaps. Esri's terms of use
 (linked from each one) apply to them; read them before using these
 layers in your own work. Terra Soar won't keep them as offline regions.
+
+The World Map and UK - NLS entries are the National Library of Scotland's
+georeferenced maps. They are free for personal, non-commercial use with
+credit to the Library; commercial use is charged (see the terms link).
+Terra Soar won't keep them as offline regions. Most UK maps cover only
+Great Britain, or only England, Scotland or Ireland as their titles say:
+elsewhere the layer is empty.
 
 ## Credits, saved tiles and working offline
 

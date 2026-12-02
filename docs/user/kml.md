@@ -132,12 +132,16 @@ its points show as small squares.
 - Right-click a square to delete that point.
 - Drag a ground overlay's corners to stretch it. The T in the middle of
   each side moves that side only, making the picture wider or taller
-  without changing the other way. Hold Shift while dragging a corner or a
-  T to resize the picture about its middle, which stays where it is: the
-  opposite corner or side moves the same amount the other way. Hold Ctrl
+  without changing the other way. Press Shift while dragging a corner or
+  a T to resize the picture about its middle, which stays where it is: the
+  opposite corner or side moves the same amount the other way. Press Ctrl
   while dragging a corner to turn the picture about its middle, keeping
-  its size. The picture and its handles follow as you drag. The cross in
-  its middle moves the whole picture.
+  its size. You needn't hold Shift or Ctrl: pressed at any time during
+  the drag, it lasts until you let go of the mouse button. The picture and
+  its handles follow as you drag. The cross in its middle moves the whole
+  picture.
+- Press Escape while dragging any square, dot, T or cross to cancel the
+  drag: everything goes back where it was before.
 
 **KML → Properties…** (Alt+Enter), or **Properties…** when you
 right-click a place, path, area or ground overlay in the Layers panel,

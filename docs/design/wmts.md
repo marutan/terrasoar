@@ -305,6 +305,8 @@ The shipped catalogue, with each provider's terms as they stated them on
 | PDOK BRT background map | Kadaster / PDOK (CC BY 4.0) | Not stated: warn |
 | EMODnet Bathymetry | EMODnet Bathymetry Consortium (CC BY 4.0) | Not stated: warn |
 | USGS The National Map | USGS The National Map | Allowed (public domain, as the WMS entry) |
+| World Navigation Charts (Esri, added 2026-12-02) | Esri; (c) 2013 East View Cartographic | Forbidden: Esri's terms, as the XYZ Esri entries |
+| British Geological Survey 1:50,000 (added 2026-12-02) | Contains British Geological Survey materials © UKRI | Not stated: warn |
 
 ## Offline regions
 

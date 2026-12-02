@@ -54,6 +54,21 @@
             "attribution": "USGS The National Map",
             "terms": "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits",
             "allowBulkDownload": true
+        },
+        {
+            "title": "World Navigation Charts",
+            "url": "https://server.arcgisonline.com/arcgis/rest/services/Specialty/World_Navigation_Charts/MapServer/WMTS/1.0.0/WMTSCapabilities.xml",
+            "description": "The US National Geospatial-Intelligence Agency's 1:1,000,000 Operational Navigation Charts for pilots, over 200 of them across the world, except parts of North America, Europe, Asia and Oceania where they aren't public. Historical: not for navigation. Esri's terms of use apply (the link below); browse only: no offline regions.",
+            "attribution": "Esri; (c) 2013 East View Cartographic",
+            "terms": "https://goto.arcgisonline.com/maps/World_Navigation_Charts",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "British Geological Survey",
+            "url": "https://map.bgs.ac.uk/arcgis/rest/services/SDDS/Geology50kCombinedWebMerc/MapServer/WMTS/1.0.0/WMTSCapabilities.xml",
+            "description": "The British Geological Survey's 1:50,000 geological map of Great Britain: bedrock and superficial deposits.",
+            "attribution": "Contains British Geological Survey materials © UKRI",
+            "terms": "https://www.bgs.ac.uk/bgs-intellectual-property-rights/"
         }
     ]
 }
