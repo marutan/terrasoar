@@ -1092,6 +1092,211 @@ private slots:
     }
   }
 
+  void projectedOverlayPoints()
+  {
+    // A picture in a projected CRS has the same corners, but is linear in
+    // its plane between them: a Web Mercator picture's middle row is at
+    // the middle northing, not the middle latitude.
+    ts::KmlLatLonBox box;
+    box.north = 60.0;
+    box.south = 0.0;
+    box.east = 20.0;
+    box.west = 0.0;
+    const QString mercator = QStringLiteral("EPSG:3857");
+    QVERIFY(ts::kmlPictureIsGeographic(QString()));
+    QVERIFY(ts::kmlPictureIsGeographic(QStringLiteral("epsg:4326")));
+    QVERIFY(!ts::kmlPictureIsGeographic(mercator));
+    QVERIFY(ts::kmlPictureCrsIsUsable(mercator));
+    QVERIFY(!ts::kmlPictureCrsIsUsable(QStringLiteral("EPSG:999999")));
+    // Longitude and latitude: as before, whichever way it is named.
+    for (const QPointF& at : {QPointF(5.0, 10.0), QPointF(17.0, 55.0)}) {
+      const QPointF plain = ts::kmlOverlayImagePoint(box, at.x(), at.y())
+                                .value_or(QPointF(-1, -1));
+      QCOMPARE(ts::kmlOverlayImagePoint(box, at.x(), at.y(),
+                                        QStringLiteral("EPSG:4326"))
+                   .value_or(QPointF(-2, -2)),
+               plain);
+    }
+    const QPointF corner = ts::kmlOverlayGroundPoint(box, 0.0, 0.0, mercator);
+    QVERIFY(std::abs(corner.x() - 0.0) < 1e-6);
+    QVERIFY(std::abs(corner.y() - 60.0) < 1e-6);
+    constexpr double pi = 3.14159265358979323846;
+    const double halfNorthing =
+        std::log(std::tan(pi / 4.0 + 60.0 * pi / 360.0)) / 2.0;
+    const double middleLat =
+        (2.0 * std::atan(std::exp(halfNorthing)) - pi / 2.0) * 180.0 / pi;
+    const QPointF middle = ts::kmlOverlayGroundPoint(box, 0.5, 0.5, mercator);
+    qInfo("Web Mercator picture's middle row: %.4f° (not 30°)", middle.y());
+    QVERIFY(std::abs(middle.x() - 10.0) < 1e-6);
+    QVERIFY(std::abs(middle.y() - middleLat) < 1e-6);
+    const QPointF uv = ts::kmlOverlayImagePoint(box, 10.0, 30.0, mercator)
+                           .value_or(QPointF(-1, -1));
+    QVERIFY(uv.y() > 0.55); // 30° is below the middle row
+    // There and back, in several CRSs and placements.
+    ts::KmlLatLonBox britain;
+    britain.north = 58.0;
+    britain.south = 50.0;
+    britain.east = 2.0;
+    britain.west = -6.0;
+    ts::KmlLatLonBox turned = britain;
+    turned.rotationDeg = 20.0;
+    ts::KmlLatLonBox across = box;
+    across.west = 170.0;
+    across.east = -170.0;
+    ts::KmlLatLonBox quad;
+    quad.quad = {
+        ts::KmlCoordinate{0.0, 40.0, 0.0}, ts::KmlCoordinate{5.0, 40.0, 0.0},
+        ts::KmlCoordinate{5.5, 46.0, 0.0}, ts::KmlCoordinate{-0.5, 46.0, 0.0}};
+    const std::vector<std::pair<ts::KmlLatLonBox, QString>> cases{
+        {box, mercator},
+        {across, mercator},
+        {britain, QStringLiteral("EPSG:27700")},
+        {turned, QStringLiteral("EPSG:27700")},
+        {quad, QStringLiteral("EPSG:32631")},
+        {quad, mercator}};
+    for (const std::pair<ts::KmlLatLonBox, QString>& c : cases) {
+      for (const QPointF& at : {QPointF(0.3, 0.6), QPointF(0.9, 0.1)}) {
+        const QPointF ground =
+            ts::kmlOverlayGroundPoint(c.first, at.x(), at.y(), c.second);
+        const std::optional<QPointF> back =
+            ts::kmlOverlayImagePoint(c.first, ground.x(), ground.y(), c.second);
+        if (!back) {
+          QFAIL(qPrintable(c.second));
+        }
+        QVERIFY2(std::abs(back->x() - at.x()) < 1e-6 &&
+                     std::abs(back->y() - at.y()) < 1e-6,
+                 qPrintable(c.second));
+      }
+    }
+    // Across the antimeridian, east of it too.
+    QVERIFY(ts::kmlOverlayImagePoint(across, -175.0, 30.0, mercator));
+    QVERIFY(!ts::kmlOverlayImagePoint(across, -165.0, 30.0, mercator));
+  }
+
+  void projectedOverlayFiles()
+  {
+    // A Web Mercator picture, red above its middle row and blue below,
+    // drawn by its CRS; saved with a copy in longitude and latitude that
+    // other programs draw (and Terra Soar, without the original).
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    QImage picture(64, 64, QImage::Format_ARGB32);
+    for (int32_t y = 0; y < 64; ++y) {
+      for (int32_t x = 0; x < 64; ++x) {
+        picture.setPixel(x, y, y < 32 ? qRgb(255, 0, 0) : qRgb(0, 0, 255));
+      }
+    }
+    QVERIFY(picture.save(folder.filePath(QStringLiteral("map.png"))));
+    const QString xml = QStringLiteral(
+        "<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document>"
+        "<GroundOverlay><name>Map</name><Icon><href>old-lonlat.png</href></"
+        "Icon>"
+        "<LatLonBox><north>60</north><south>0</south><east>20</east>"
+        "<west>0</west></LatLonBox>"
+        "<ts:projectedPicture "
+        "xmlns:ts=\"https://github.com/marutan/terrasoar/kml/1\" "
+        "crs=\"EPSG:3857\"><ts:href>map.png</ts:href>"
+        "<LatLonBox><north>60</north><south>0</south><east>20</east>"
+        "<west>0</west></LatLonBox></ts:projectedPicture>"
+        "</GroundOverlay></Document></kml>\n");
+    const QString source = folder.filePath(QStringLiteral("source.kml"));
+    {
+      QFile file(source);
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      file.write(xml.toUtf8());
+    }
+    QString error;
+    const std::optional<ts::KmlDocument> read =
+        ts::readKmlFile(source, &error, keeping());
+    if (!read || read->root.children.empty()) {
+      QFAIL(qPrintable(error));
+    }
+    const ts::KmlFeature& overlay = read->root.children.front();
+    QCOMPARE(overlay.pictureCrs, QStringLiteral("EPSG:3857"));
+    QCOMPARE(overlay.iconHref, QStringLiteral("map.png"));
+    if (!overlay.bakedPicture) {
+      QFAIL("no baked picture");
+    }
+    QCOMPARE(overlay.bakedPicture->href, QStringLiteral("old-lonlat.png"));
+    // Written back unchanged: the same text.
+    QCOMPARE(withoutDeclaration(ts::writeKml(*read)),
+             withoutDeclaration(xml.toUtf8()));
+    // Drawn by its CRS: blue just below the middle row's 36.6°, red above.
+    const std::atomic<bool> cancelled{false};
+    const std::function<QColor(const std::shared_ptr<const ts::KmlDocument>&,
+                               double)>
+        colourAt = [&](const std::shared_ptr<const ts::KmlDocument>& document,
+                       double lat) {
+          ts::KmlGroundOverlayProvider provider(document, QStringLiteral("0"),
+                                                nullptr);
+          const ts::TileKey key =
+              ts::TileKey::containing(4, ts::Geodetic{lat, 10.0, 0.0});
+          const QImage image =
+              provider.loadTileImage(key, cancelled)
+                  .image.convertToFormat(QImage::Format_ARGB32);
+          if (image.isNull()) {
+            return QColor();
+          }
+          const ts::GeoRect bounds = key.bounds();
+          const int32_t x = static_cast<int32_t>(
+              (10.0 - bounds.westDeg) / bounds.widthDeg() * image.width());
+          const int32_t y = static_cast<int32_t>(
+              (bounds.northDeg - lat) / (bounds.northDeg - bounds.southDeg) *
+              image.height());
+          return QColor::fromRgba(image.pixel(x, y));
+        };
+    const std::shared_ptr<const ts::KmlDocument> original =
+        std::make_shared<const ts::KmlDocument>(*read);
+    QCOMPARE(colourAt(original, 34.5), QColor(0, 0, 255));
+    QCOMPARE(colourAt(original, 38.5), QColor(255, 0, 0));
+    // Saved as a KMZ: the original and a baked copy, which other programs
+    // draw in longitude and latitude.
+    const QString kmzPath = folder.filePath(QStringLiteral("out.kmz"));
+    QVERIFY2(ts::writeKmlFile(*read, kmzPath, &error), qPrintable(error));
+    const std::optional<ts::KmlDocument> kmz = ts::readKmlFile(kmzPath, &error);
+    if (!kmz || kmz->root.children.empty()) {
+      QFAIL(qPrintable(error));
+    }
+    const ts::KmlFeature& inKmz = kmz->root.children.front();
+    QCOMPARE(inKmz.pictureCrs, QStringLiteral("EPSG:3857"));
+    if (!inKmz.bakedPicture) {
+      QFAIL("no baked picture in the KMZ");
+    }
+    QCOMPARE(inKmz.bakedPicture->href, QStringLiteral("files/map-lonlat.png"));
+    const ts::KmlLatLonBox& bakedBox = inKmz.bakedPicture->box;
+    QVERIFY(std::abs(bakedBox.north - 60.0) < 1e-6);
+    QVERIFY(std::abs(bakedBox.south - 0.0) < 1e-6);
+    QCOMPARE(bakedBox.rotationDeg, 0.0);
+    const QImage baked = QImage::fromData(
+        ts::readKmlResource(*kmz, inKmz.bakedPicture->href, &error));
+    QVERIFY(!baked.isNull());
+    const std::function<QColor(double)> bakedAt = [&](double lat) {
+      const int32_t y =
+          static_cast<int32_t>((60.0 - lat) / 60.0 * baked.height());
+      return QColor::fromRgba(baked.pixel(baked.width() / 2, y));
+    };
+    QCOMPARE(bakedAt(34.5), QColor(0, 0, 255));
+    QCOMPARE(bakedAt(38.5), QColor(255, 0, 0));
+    QVERIFY(!QImage::fromData(ts::readKmlResource(*kmz, inKmz.iconHref, &error))
+                 .isNull());
+    // As plain KML: the copy beside it, in out_files.
+    const QString kmlPath = folder.filePath(QStringLiteral("out.kml"));
+    QVERIFY2(ts::writeKmlFile(*read, kmlPath, &error), qPrintable(error));
+    QVERIFY(QFile::exists(
+        folder.filePath(QStringLiteral("out_files/map-lonlat.png"))));
+    // Without the original: the copy, drawn in longitude and latitude.
+    QVERIFY(QFile::remove(folder.filePath(QStringLiteral("map.png"))));
+    const std::optional<ts::KmlDocument> without =
+        ts::readKmlFile(kmlPath, &error);
+    if (!without) {
+      QFAIL(qPrintable(error));
+    }
+    const std::shared_ptr<const ts::KmlDocument> fallback =
+        std::make_shared<const ts::KmlDocument>(*without);
+    QCOMPARE(colourAt(fallback, 34.5), QColor(0, 0, 255));
+    QCOMPARE(colourAt(fallback, 38.5), QColor(255, 0, 0));
+  }
+
   void groundOverlays()
   {
     // A picture warped into tiles, the right way up, tinted.

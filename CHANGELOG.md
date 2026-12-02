@@ -9,6 +9,14 @@ All notable changes to Terra Soar. The format follows
 
 ### Added
 
+- A ground overlay's picture can be in another projection: KML → Add
+  Ground Overlay… asks which (Web Mercator, as web maps and their
+  screenshots are, by default; longitude and latitude; or any EPSG code,
+  such as 27700 for Britain's national grid), and it is drawn in it
+  between its corners, so large pictures line up all the way across.
+  Saving bakes a copy in longitude and latitude, so other programs draw it
+  in the same place.
+
 - File → Save Image… saves the globe or map as it is shown now (with its
   labels, scale bar and credits, without the navigation controls) to a PNG
   file at the screen's full resolution.

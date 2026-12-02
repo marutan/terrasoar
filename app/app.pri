@@ -36,6 +36,7 @@ HEADERS += \
     $$PWD/src/kmllinks.h \
     $$PWD/src/themecolours.h \
     $$PWD/src/kmlpropertiesdialog.h \
+    $$PWD/src/pictureprojection.h \
     $$PWD/src/addwebterraindialog.h \
     $$PWD/src/projectionsettingsdialog.h \
     $$PWD/src/addwfsdialog.h \
@@ -87,6 +88,7 @@ SOURCES += \
     $$PWD/src/kmllinks.cpp \
     $$PWD/src/themecolours.cpp \
     $$PWD/src/kmlpropertiesdialog.cpp \
+    $$PWD/src/pictureprojection.cpp \
     $$PWD/src/addwebterraindialog.cpp \
     $$PWD/src/projectionsettingsdialog.cpp \
     $$PWD/src/addwfsdialog.cpp \

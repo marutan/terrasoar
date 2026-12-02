@@ -46,6 +46,7 @@
 #include <QVBoxLayout>
 
 #include "helpwindow.h"
+#include "pictureprojection.h"
 #include "ts/kml/kmledit.h"
 #include "ts/kml/kmlpresentation.h"
 #include "ts/kml/kmlreader.h"
@@ -132,12 +133,28 @@ KmlPropertiesDialog::KmlPropertiesDialog(const KmlFeature& feature,
   if (feature.geometry) {
     tabs->addTab(makePosition(), tr("Height"));
   }
+  if (feature.kind == KmlFeature::Kind::GroundOverlay) {
+    // The picture's projection: between its corners it is drawn in it.
+    m_projection = new PictureProjectionChooser(feature.pictureCrs, tabs);
+    QWidget* page = new QWidget(tabs);
+    QVBoxLayout* pictureLayout = new QVBoxLayout(page);
+    pictureLayout->addWidget(m_projection);
+    pictureLayout->addStretch(1);
+    tabs->addTab(page, tr("Picture"));
+  }
   tabs->addTab(makeTime(), tr("Time"));
   tabs->addTab(makeData(), tr("Data"));
   QDialogButtonBox* buttons = new QDialogButtonBox(
       QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
   connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
   connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  if (m_projection != nullptr) {
+    connect(m_projection, &PictureProjectionChooser::changed, this,
+            [this, buttons]() {
+              buttons->button(QDialogButtonBox::Ok)
+                  ->setEnabled(m_projection->isAcceptable());
+            });
+  }
   QVBoxLayout* layout = new QVBoxLayout(this);
   layout->addWidget(tabs);
   layout->addWidget(buttons);
@@ -531,6 +548,12 @@ KmlFeature KmlPropertiesDialog::feature() const
   default:
     feature.time.reset();
     break;
+  }
+  if (m_projection != nullptr && m_projection->isAcceptable()) {
+    feature.pictureCrs = m_projection->crs();
+    if (feature.pictureCrs.isEmpty()) {
+      feature.bakedPicture.reset();
+    }
   }
   feature.extendedData.clear();
   for (int32_t row = 0; row < m_data->rowCount(); ++row) {

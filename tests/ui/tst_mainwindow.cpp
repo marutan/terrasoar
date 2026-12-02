@@ -59,6 +59,7 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QRegularExpression>
 #include <QShortcut>
 #include <QSignalSpy>
@@ -121,6 +122,7 @@
 #include "offlineregionsdialog.h"
 #include "packmanager.h"
 #include "packmanagerdialog.h"
+#include "pictureprojection.h"
 #include "projectionsettingsdialog.h"
 #include "satelliteinfowindow.h"
 #include "satellitelayers.h"
@@ -4671,6 +4673,13 @@ private slots:
       QCOMPARE(window.selectedKmlFeature().value_or(QString()),
                QString::number(last));
     }
+    // A Web Mercator picture: drawn in it, its CRS kept.
+    QVERIFY(window.addKmlGroundOverlay(
+        QStringLiteral(TS_TEST_DATA_DIR "/kml/images/overlay.png"),
+        ts::RegionGeometry::rectangle(40.0, 0.0, 50.0, 30.0),
+        QStringLiteral("EPSG:3857")));
+    QCOMPARE(document->document().root.children.back().pictureCrs,
+             QStringLiteral("EPSG:3857"));
     // Properties: a name, a time, data.
     ts::KmlFeature changed = document->document().root.children.front();
     changed.name = QStringLiteral("Home");
@@ -4709,6 +4718,11 @@ private slots:
     QVERIFY(
         ts::readKmlResource(back, QStringLiteral("files/overlay.png"), &error)
             .size() > 0);
+    // The Web Mercator picture's copy in longitude and latitude, for other
+    // programs.
+    QVERIFY(ts::readKmlResource(
+                back, QStringLiteral("files/overlay-lonlat.png"), &error)
+                .size() > 0);
     // A project keeps it (with a change not yet saved: in the project).
     QVERIFY(window.addKmlFolder());
     const QString project =
@@ -4739,6 +4753,43 @@ private slots:
     QVERIFY(restored->isModified());
     QCOMPARE(restored->document().root.children.back().name,
              QStringLiteral("Folder"));
+  }
+
+  void pictureProjection()
+  {
+    // A ground overlay's picture's projection: Web Mercator, longitude and
+    // latitude, or an EPSG code PROJ knows.
+    ts::KmlFeature overlay;
+    overlay.kind = ts::KmlFeature::Kind::GroundOverlay;
+    overlay.name = QStringLiteral("Map");
+    overlay.latLonBox = ts::KmlLatLonBox{10.0, 0.0, 10.0, 0.0, 0.0, {}};
+    overlay.pictureCrs = QStringLiteral("EPSG:3857");
+    const ts::KmlDocument kml;
+    ts::KmlPropertiesDialog dialog(
+        overlay, kml, []() { return ts::KmlView{}; }, nullptr);
+    QRadioButton* webMercator =
+        dialog.findChild<QRadioButton*>(QStringLiteral("pictureWebMercator"));
+    QRadioButton* geographic =
+        dialog.findChild<QRadioButton*>(QStringLiteral("pictureGeographic"));
+    QLineEdit* code =
+        dialog.findChild<QLineEdit*>(QStringLiteral("pictureCode"));
+    QDialogButtonBox* buttons = dialog.findChild<QDialogButtonBox*>();
+    if (webMercator == nullptr || geographic == nullptr || code == nullptr ||
+        buttons == nullptr) {
+      QFAIL("projection choice missing");
+    }
+    QVERIFY(webMercator->isChecked());
+    geographic->setChecked(true);
+    QVERIFY(dialog.feature().pictureCrs.isEmpty());
+    code->setText(QStringLiteral("27700"));
+    QCOMPARE(dialog.feature().pictureCrs, QStringLiteral("EPSG:27700"));
+    QVERIFY(buttons->button(QDialogButtonBox::Ok)->isEnabled());
+    code->setText(QStringLiteral("999999"));
+    QVERIFY(!buttons->button(QDialogButtonBox::Ok)->isEnabled());
+    // The question asked when one is added.
+    ts::PictureProjectionDialog question(QStringLiteral("map.png"),
+                                         QStringLiteral("EPSG:32631"), nullptr);
+    QCOMPARE(question.crs(), QStringLiteral("EPSG:32631"));
   }
 
   void kmlPropertiesDialog()

@@ -111,8 +111,16 @@ Then, from the **KML** menu:
   finish.
 - **Add Polygon**: click each corner; double-click to finish. **Add Hole
   to Polygon** draws a hole in the selected polygon the same way.
-- **Add Ground Overlay…**: choose a picture, then drag the rectangle it
-  covers.
+- **Add Ground Overlay…**: choose a picture, say which projection it is
+  in, then drag the rectangle it covers. A screenshot of a web map (or a
+  tile exported from one) is **Web Mercator**, the first choice; a
+  picture evenly spaced in degrees, as KML's own are, is **longitude and
+  latitude**; a national map is on its own grid, chosen by its EPSG code
+  (27700 for Britain's, 326xx for UTM zone xx in the north). Its corners
+  go where you put them, and between them it is drawn in its projection,
+  so a picture of a whole country lines up all the way across, not only
+  at its edges. You can change it later in its Properties (the Picture
+  tab).
 - **Add Folder**. New things go into the folder selected in the Layers
   panel.
 
@@ -153,7 +161,10 @@ paths and areas in the Layers panel to move them into other folders.
 
 **KML → Save KML Document** saves it to its file (or asks where, for a
 new one); **Save KML Document As…** saves a copy, as KML or as a KMZ with
-its pictures. What Terra Soar doesn't change in a file you edit stays as
+its pictures. A picture in another projection is also saved as a copy
+turned into longitude and latitude, which Google Earth, QGIS and other
+programs draw in the same place (in a KMZ, or in a folder beside the KML
+file named after it); Terra Soar keeps using the original. What Terra Soar doesn't change in a file you edit stays as
 it was.
 
 ### In projects

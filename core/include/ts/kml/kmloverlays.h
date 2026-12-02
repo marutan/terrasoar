@@ -30,6 +30,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
 
 #include <QColor>
 #include <QImage>
@@ -56,24 +57,54 @@ class NetworkClient;
 QJsonObject kmlOverlaySource(const QString& path, const QString& featurePath);
 
 /**
+ * Returns true if a picture in @p crs (KmlFeature::pictureCrs) is in
+ * longitude and latitude, as KML's own pictures are: empty or EPSG:4326.
+ */
+bool kmlPictureIsGeographic(const QString& crs);
+
+/**
+ * Returns true if PROJ knows @p crs ("EPSG:3857", say) well enough to
+ * draw a picture in it (geographic ones too).
+ */
+bool kmlPictureCrsIsUsable(const QString& crs);
+
+/**
  * Returns where the place at @p lonDeg, @p latDeg falls in a GroundOverlay's
  * picture placed by @p box: x from the left edge and y from the top, as
  * fractions; nothing outside it. A rotated box turns the picture
  * anticlockwise about its centre; a gx:LatLonQuad (four corners
  * anticlockwise from the lower left) stretches it between them. Longitudes
  * may be on either side of the antimeridian.
+ *
+ * A picture in a projected @p crs (KmlFeature::pictureCrs) has the same
+ * corners, but between them it is linear in that CRS: a Web Mercator
+ * picture's rows are evenly spaced in northing, not in latitude.
  */
 std::optional<QPointF> kmlOverlayImagePoint(const KmlLatLonBox& box,
-                                            double lonDeg, double latDeg);
+                                            double lonDeg, double latDeg,
+                                            const QString& crs = QString());
 
 /**
  * Returns the place (x longitude, y latitude, degrees) of the point at
  * fractions @p u from the left and @p v from the top of a GroundOverlay's
- * picture placed by @p box: the inverse of kmlOverlayImagePoint().
- * Longitudes run on continuously from the west edge (or the quad's first
- * corner), past 180° if the picture crosses the antimeridian.
+ * picture placed by @p box (in @p crs): the inverse of
+ * kmlOverlayImagePoint(). Longitudes run on continuously from the west
+ * edge (or the quad's first corner), past 180° if the picture crosses the
+ * antimeridian.
  */
-QPointF kmlOverlayGroundPoint(const KmlLatLonBox& box, double u, double v);
+QPointF kmlOverlayGroundPoint(const KmlLatLonBox& box, double u, double v,
+                              const QString& crs = QString());
+
+/**
+ * Returns a copy of @p picture (ARGB32), placed by @p box in @p crs,
+ * resampled into longitude and latitude, and the box it fills (north up,
+ * no rotation): what other programs draw for a projected picture. About
+ * as detailed as the picture, at most 8192 pixels a side; transparent
+ * outside it. Nothing if it can't be placed.
+ */
+std::optional<std::pair<QImage, KmlLatLonBox>>
+kmlBakedPicture(const QImage& picture, const KmlLatLonBox& box,
+                const QString& crs);
 
 /**
  * Returns @p image (as ARGB32) multiplied by @p tint, as KML colours a
@@ -89,8 +120,20 @@ QImage kmlTintedPicture(const QImage& image, const QColor& tint);
 QImage kmlOverlayLocalPicture(const KmlDocument& document,
                               const KmlFeature& overlay);
 
-/** Returns the latitude/longitude rectangle @p box covers (rotated too). */
-GeoRect kmlOverlayBounds(const KmlLatLonBox& box);
+/**
+ * Returns the latitude/longitude rectangle @p box covers (rotated too),
+ * with a picture in @p crs (its edges may bow between the corners).
+ */
+GeoRect kmlOverlayBounds(const KmlLatLonBox& box,
+                         const QString& crs = QString());
+
+/**
+ * Returns @p overlay's picture, untinted, read from @p document's KMZ or
+ * next to its file; null for a picture on the web or one that can't be
+ * read.
+ */
+QImage kmlOverlayLocalOriginal(const KmlDocument& document,
+                               const KmlFeature& overlay);
 
 /**
  * A GroundOverlay's picture (layer source kmlOverlaySource()) warped into
@@ -145,6 +188,9 @@ private:
   GeoRect m_bounds;
   mutable std::mutex m_mutex;
   QImage m_image;
+  /** Where the picture read goes: the original's, or the baked copy's. */
+  KmlLatLonBox m_box;
+  QString m_crs;
   bool m_read = false;
 };
 

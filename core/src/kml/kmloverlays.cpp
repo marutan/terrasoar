@@ -22,7 +22,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
+#include <memory>
 #include <utility>
+#include <vector>
 
 #include <QCoreApplication>
 #include <QUrl>
@@ -30,6 +33,8 @@
 #include "ts/kml/kmlfeatureprovider.h"
 #include "ts/kml/kmlreader.h"
 #include "ts/network/networkclient.h"
+#include "ts/wmts/projectedtile.h"
+#include "ts/wmts/wmtscrs.h"
 
 namespace ts
 {
@@ -72,7 +77,6 @@ std::array<QPointF, 4> quadCorners(const KmlLatLonBox& box)
 /** Inverse bilinear: (s, t) in the quad a b c d, t up from a–b. */
 std::optional<QPointF> inQuad(const std::array<QPointF, 4>& q, QPointF p)
 {
-  constexpr double tiny = 1e-12;
   const QPointF e = q[1] - q[0];
   const QPointF f = q[3] - q[0];
   const QPointF g = q[0] - q[1] + q[2] - q[3];
@@ -80,10 +84,12 @@ std::optional<QPointF> inQuad(const std::array<QPointF, 4>& q, QPointF p)
   const double k2 = cross(g, f);
   const double k1 = cross(e, f) + cross(h, g);
   const double k0 = cross(h, e);
+  // k2 t² + k1 t + k0 = 0, in the stable form: a nearly parallelogram quad
+  // (k2 small beside k1, as in a CRS's metres) keeps its precision.
   std::array<double, 2> candidates{};
   int32_t count = 0;
-  if (std::abs(k2) < tiny) {
-    if (std::abs(k1) < tiny) {
+  if (k2 == 0.0) {
+    if (k1 == 0.0) {
       return std::nullopt;
     }
     candidates.at(0) = -k0 / k1;
@@ -94,8 +100,13 @@ std::optional<QPointF> inQuad(const std::array<QPointF, 4>& q, QPointF p)
       return std::nullopt;
     }
     const double root = std::sqrt(w);
-    candidates = {(-k1 - root) / (2.0 * k2), (-k1 + root) / (2.0 * k2)};
-    count = 2;
+    const double half = -0.5 * (k1 + (k1 >= 0.0 ? root : -root));
+    candidates.at(0) = half / k2;
+    count = 1;
+    if (half != 0.0) {
+      candidates.at(1) = k0 / half;
+      count = 2;
+    }
   }
   for (int32_t i = 0; i < count; ++i) {
     const double t = candidates.at(static_cast<std::size_t>(i));
@@ -157,6 +168,248 @@ QRgb sample(const QImage& image, QPointF uv)
                static_cast<int32_t>(std::lround(sum[3])));
 }
 
+/**
+ * A picture's CRS for this thread: longitude and latitude to its plane
+ * and back. A cylindrical CRS's x goes on past the antimeridian (a whole
+ * world's width further), so pictures across it stay in one piece.
+ */
+class PicturePlane
+{
+public:
+  explicit PicturePlane(const QString& crs)
+      : m_transform(&threadCrsTransform(crs.trimmed().toUpper()))
+  {
+    if (!m_transform->isValid()) {
+      return;
+    }
+    // A world's width: only a cylindrical CRS has one (others, such as a
+    // national grid, can't place the equator 90° away).
+    std::vector<std::pair<double, double>> quarter{{-90.0, 0.0}, {90.0, 0.0}};
+    m_transform->forward(quarter);
+    const double width = 2.0 * (quarter[1].first - quarter[0].first);
+    m_worldX = std::isfinite(width) && width > 0.0 ? width : 0.0;
+    m_valid = true;
+  }
+
+  bool isValid() const { return m_valid; }
+
+  /**
+   * Longitude, latitude (degrees) to the plane; false if PROJ can't place
+   * any of them (those become NaN).
+   */
+  bool forward(std::vector<QPointF>& points) const
+  {
+    std::vector<std::pair<double, double>> pairs;
+    std::vector<double> turns;
+    pairs.reserve(points.size());
+    turns.reserve(points.size());
+    for (const QPointF& p : points) {
+      const double turn = std::round(p.x() / 360.0);
+      turns.push_back(turn);
+      pairs.emplace_back(p.x() - turn * 360.0, p.y());
+    }
+    m_transform->forward(pairs);
+    bool all = true;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+      const double x = pairs[i].first + turns[i] * m_worldX;
+      const double y = pairs[i].second;
+      all = all && std::isfinite(x) && std::isfinite(y);
+      points[i] = QPointF(x, y);
+    }
+    return all;
+  }
+
+  /** The plane back to longitude, latitude (degrees). */
+  bool inverse(std::vector<QPointF>& points) const
+  {
+    std::vector<std::pair<double, double>> pairs;
+    std::vector<double> turns;
+    pairs.reserve(points.size());
+    turns.reserve(points.size());
+    for (const QPointF& p : points) {
+      const double turn = m_worldX > 0.0 ? std::round(p.x() / m_worldX) : 0.0;
+      turns.push_back(turn);
+      pairs.emplace_back(p.x() - turn * m_worldX, p.y());
+    }
+    m_transform->inverse(pairs);
+    bool all = true;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+      const double lon = pairs[i].first + turns[i] * 360.0;
+      const double lat = pairs[i].second;
+      all = all && std::isfinite(lon) && std::isfinite(lat);
+      points[i] = QPointF(lon, lat);
+    }
+    return all;
+  }
+
+private:
+  const WmtsCrsTransform* m_transform;
+  double m_worldX = 0.0;
+  bool m_valid = false;
+};
+
+/** Where a picture lies: its box, and for a projected one its plane. */
+struct PicturePlacement {
+  KmlLatLonBox box;
+  bool projected = false;
+  /** The picture's corners in its plane (lower left, anticlockwise). */
+  std::array<QPointF, 4> corners{};
+  /** The middle of its corners' longitudes, degrees. */
+  double centreLonDeg = 0.0;
+  const PicturePlane* plane = nullptr;
+};
+
+QPointF geographicGroundPoint(const KmlLatLonBox& box, double u, double v);
+std::optional<QPointF> geographicImagePoint(const KmlLatLonBox& box,
+                                            double lonDeg, double latDeg);
+
+/** The placement of a picture in @p crs; nothing if it can't be made. */
+std::optional<PicturePlacement> placementOf(const KmlLatLonBox& box,
+                                            const QString& crs)
+{
+  PicturePlacement placement;
+  placement.box = box;
+  if (kmlPictureIsGeographic(crs)) {
+    return placement;
+  }
+  thread_local std::map<QString, std::unique_ptr<PicturePlane>> planes;
+  std::unique_ptr<PicturePlane>& plane = planes[crs.trimmed().toUpper()];
+  if (!plane) {
+    plane = std::make_unique<PicturePlane>(crs);
+  }
+  if (!plane->isValid()) {
+    return std::nullopt;
+  }
+  // The corners as KML places them; between them, linear in the plane.
+  std::vector<QPointF> corners{geographicGroundPoint(box, 0.0, 1.0),
+                               geographicGroundPoint(box, 1.0, 1.0),
+                               geographicGroundPoint(box, 1.0, 0.0),
+                               geographicGroundPoint(box, 0.0, 0.0)};
+  double sum = 0.0;
+  for (const QPointF& c : corners) {
+    sum += c.x();
+  }
+  placement.centreLonDeg = sum / 4.0;
+  if (!plane->forward(corners)) {
+    return std::nullopt;
+  }
+  std::copy(corners.begin(), corners.end(), placement.corners.begin());
+  placement.projected = true;
+  placement.plane = plane.get();
+  return placement;
+}
+
+/** (u, v) from the plane's (s, t) in the corners: v down from the top. */
+std::optional<QPointF> imageOfPlanePoint(const PicturePlacement& placement,
+                                         QPointF planePoint)
+{
+  const std::optional<QPointF> st = inQuad(placement.corners, planePoint);
+  if (!st) {
+    return std::nullopt;
+  }
+  return QPointF(st->x(), 1.0 - st->y());
+}
+
+/**
+ * A projected picture's plane points over a rectangle: a grid of them,
+ * bilinear between (PROJ per grid point, not per pixel).
+ */
+class PlaneGrid
+{
+public:
+  static constexpr int32_t cells = 16;
+
+  PlaneGrid(const GeoRect& rect, const PicturePlacement& placement)
+  {
+    constexpr std::size_t side = cells + 1;
+    m_points.reserve(side * side);
+    for (int32_t gj = 0; gj <= cells; ++gj) {
+      for (int32_t gi = 0; gi <= cells; ++gi) {
+        const double lon = rect.westDeg + static_cast<double>(gi) / cells *
+                                              (rect.eastDeg - rect.westDeg);
+        const double lat = rect.northDeg - static_cast<double>(gj) / cells *
+                                               (rect.northDeg - rect.southDeg);
+        m_points.emplace_back(near(lon, placement.centreLonDeg), lat);
+      }
+    }
+    // Points PROJ can't place (past Mercator's poles, say) are NaN.
+    placement.plane->forward(m_points);
+    m_valid.reserve(m_points.size());
+    for (const QPointF& p : m_points) {
+      m_valid.push_back(std::isfinite(p.x()) && std::isfinite(p.y()));
+    }
+  }
+
+  /**
+   * Where the point at fractions @p at across and down the rectangle falls
+   * in the picture; nothing outside it or where PROJ can't.
+   */
+  std::optional<QPointF> imagePoint(const PicturePlacement& placement,
+                                    QPointF at) const
+  {
+    const double gx = at.x() * cells;
+    const double gy = at.y() * cells;
+    const int32_t x0 = std::min(static_cast<int32_t>(gx), cells - 1);
+    const int32_t y0 = std::min(static_cast<int32_t>(gy), cells - 1);
+    const double fx = gx - x0;
+    const double fy = gy - y0;
+    const std::size_t a = static_cast<std::size_t>(y0) * (cells + 1) +
+                          static_cast<std::size_t>(x0);
+    const std::size_t b = a + 1;
+    const std::size_t c = a + cells + 1;
+    const std::size_t d = c + 1;
+    if (!(m_valid[a] && m_valid[b] && m_valid[c] && m_valid[d])) {
+      return std::nullopt;
+    }
+    const QPointF p = m_points[a] * ((1 - fx) * (1 - fy)) +
+                      m_points[b] * (fx * (1 - fy)) +
+                      m_points[c] * ((1 - fx) * fy) + m_points[d] * (fx * fy);
+    return imageOfPlanePoint(placement, p);
+  }
+
+private:
+  std::vector<QPointF> m_points;
+  std::vector<bool> m_valid;
+};
+
+/**
+ * Draws @p source placed by @p placement into @p target, which covers
+ * @p rect (longitude and latitude, north up). Returns whether any of it
+ * fell there; false if @p cancelled.
+ */
+bool drawPicture(QImage& target, const GeoRect& rect, const QImage& source,
+                 const PicturePlacement& placement,
+                 const std::atomic<bool>* cancelled)
+{
+  const int32_t width = target.width();
+  const int32_t height = target.height();
+  const double lonStep = (rect.eastDeg - rect.westDeg) / width;
+  const double latStep = (rect.northDeg - rect.southDeg) / height;
+  const std::optional<PlaneGrid> grid =
+      placement.projected ? std::optional<PlaneGrid>(PlaneGrid(rect, placement))
+                          : std::nullopt;
+  bool any = false;
+  for (int32_t j = 0; j < height; ++j) {
+    if (cancelled != nullptr && cancelled->load()) {
+      return false;
+    }
+    const double lat = rect.northDeg - (j + 0.5) * latStep;
+    QRgb* row = reinterpret_cast<QRgb*>(target.scanLine(j));
+    for (int32_t i = 0; i < width; ++i) {
+      const std::optional<QPointF> uv =
+          grid ? grid->imagePoint(
+                     placement, QPointF((i + 0.5) / width, (j + 0.5) / height))
+               : geographicImagePoint(placement.box,
+                                      rect.westDeg + (i + 0.5) * lonStep, lat);
+      if (uv) {
+        row[i] = sample(source, *uv);
+        any = true;
+      }
+    }
+  }
+  return any;
+}
+
 } // namespace
 
 // The file, then the feature in it, as kmlLayerSource().
@@ -170,7 +423,69 @@ QJsonObject kmlOverlaySource(const QString& path, const QString& featurePath)
   return source;
 }
 
+bool kmlPictureIsGeographic(const QString& crs)
+{
+  const QString code = crs.trimmed();
+  return code.isEmpty() ||
+         code.compare(QLatin1String("EPSG:4326"), Qt::CaseInsensitive) == 0;
+}
+
+bool kmlPictureCrsIsUsable(const QString& crs)
+{
+  if (kmlPictureIsGeographic(crs)) {
+    return true;
+  }
+  KmlLatLonBox box;
+  box.north = 1.0;
+  box.east = 1.0;
+  return placementOf(box, crs).has_value();
+}
+
 std::optional<QPointF> kmlOverlayImagePoint(const KmlLatLonBox& box,
+                                            double lonDeg, double latDeg,
+                                            const QString& crs)
+{
+  if (kmlPictureIsGeographic(crs)) {
+    return geographicImagePoint(box, lonDeg, latDeg);
+  }
+  const std::optional<PicturePlacement> placement = placementOf(box, crs);
+  if (!placement) {
+    return std::nullopt;
+  }
+  std::vector<QPointF> point{
+      QPointF(near(lonDeg, placement->centreLonDeg), latDeg)};
+  if (!placement->plane->forward(point)) {
+    return std::nullopt;
+  }
+  return imageOfPlanePoint(*placement, point.front());
+}
+
+QPointF kmlOverlayGroundPoint(const KmlLatLonBox& box, double u, double v,
+                              const QString& crs)
+{
+  if (!kmlPictureIsGeographic(crs)) {
+    const std::optional<PicturePlacement> placement = placementOf(box, crs);
+    if (placement) {
+      // Bilinear between the corners in the plane, t up from the lower
+      // edge, then back to the ground.
+      const std::array<QPointF, 4>& q = placement->corners;
+      const double t = 1.0 - v;
+      std::vector<QPointF> point{q[0] * ((1.0 - u) * (1.0 - t)) +
+                                 q[1] * (u * (1.0 - t)) + q[2] * (u * t) +
+                                 q[3] * ((1.0 - u) * t)};
+      if (placement->plane->inverse(point)) {
+        return QPointF(near(point.front().x(), placement->centreLonDeg),
+                       point.front().y());
+      }
+    }
+  }
+  return geographicGroundPoint(box, u, v);
+}
+
+namespace
+{
+
+std::optional<QPointF> geographicImagePoint(const KmlLatLonBox& box,
                                             double lonDeg, double latDeg)
 {
   if (box.quad.size() == 4) {
@@ -210,7 +525,7 @@ std::optional<QPointF> kmlOverlayImagePoint(const KmlLatLonBox& box,
 
 // Across, then down, as kmlOverlayImagePoint() gives them.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
-QPointF kmlOverlayGroundPoint(const KmlLatLonBox& box, double u, double v)
+QPointF geographicGroundPoint(const KmlLatLonBox& box, double u, double v)
 {
   if (box.quad.size() == 4) {
     // Bilinear between the corners, t up from the lower edge.
@@ -234,6 +549,8 @@ QPointF kmlOverlayGroundPoint(const KmlLatLonBox& box, double u, double v)
                  cy + x * std::sin(a) + y * std::cos(a));
 }
 
+} // namespace
+
 QImage kmlTintedPicture(const QImage& image, const QColor& tint)
 {
   QImage tinted = image.convertToFormat(QImage::Format_ARGB32);
@@ -252,22 +569,85 @@ QImage kmlTintedPicture(const QImage& image, const QColor& tint)
   return tinted;
 }
 
-QImage kmlOverlayLocalPicture(const KmlDocument& document,
-                              const KmlFeature& overlay)
+QImage kmlOverlayLocalOriginal(const KmlDocument& document,
+                               const KmlFeature& overlay)
 {
   const QString where = resolveKmlHref(document, overlay.iconHref);
   if (where.isEmpty() || where.startsWith(QLatin1String("http://")) ||
       where.startsWith(QLatin1String("https://"))) {
     return QImage();
   }
-  const QImage image = QImage::fromData(readKmlLocalFile(where));
+  return QImage::fromData(readKmlLocalFile(where));
+}
+
+QImage kmlOverlayLocalPicture(const KmlDocument& document,
+                              const KmlFeature& overlay)
+{
+  const QImage image = kmlOverlayLocalOriginal(document, overlay);
   return image.isNull() ? QImage() : kmlTintedPicture(image, overlay.color);
 }
 
-GeoRect kmlOverlayBounds(const KmlLatLonBox& box)
+std::optional<std::pair<QImage, KmlLatLonBox>>
+kmlBakedPicture(const QImage& picture, const KmlLatLonBox& box,
+                const QString& crs)
+{
+  const std::optional<PicturePlacement> placement = placementOf(box, crs);
+  if (picture.isNull() || !placement) {
+    return std::nullopt;
+  }
+  const GeoRect rect = kmlOverlayBounds(box, crs);
+  const double widthDeg = rect.eastDeg - rect.westDeg;
+  const double heightDeg = rect.northDeg - rect.southDeg;
+  if (!(widthDeg > 0.0) || !(heightDeg > 0.0)) {
+    return std::nullopt;
+  }
+  // As detailed as the picture where it is most detailed: the ground one
+  // of its pixels covers, across and down, at its middle.
+  const QPointF middle = kmlOverlayGroundPoint(box, 0.5, 0.5, crs);
+  const QPointF across =
+      kmlOverlayGroundPoint(box, 0.5 + 1.0 / picture.width(), 0.5, crs) -
+      middle;
+  const QPointF down =
+      kmlOverlayGroundPoint(box, 0.5, 0.5 + 1.0 / picture.height(), crs) -
+      middle;
+  double degPerPixel = std::min(std::hypot(across.x(), across.y()),
+                                std::hypot(down.x(), down.y()));
+  constexpr double largestPx = 8192.0;
+  degPerPixel = std::max(
+      {degPerPixel, widthDeg / largestPx, heightDeg / largestPx, 1e-9});
+  const int32_t width = std::clamp(
+      static_cast<int32_t>(std::ceil(widthDeg / degPerPixel)), 1, 8192);
+  const int32_t height = std::clamp(
+      static_cast<int32_t>(std::ceil(heightDeg / degPerPixel)), 1, 8192);
+  QImage baked(width, height, QImage::Format_ARGB32);
+  baked.fill(Qt::transparent);
+  drawPicture(baked, rect, picture.convertToFormat(QImage::Format_ARGB32),
+              *placement, nullptr);
+  KmlLatLonBox bakedBox;
+  bakedBox.north = rect.northDeg;
+  bakedBox.south = rect.southDeg;
+  bakedBox.west = near(rect.westDeg, 0.0);
+  bakedBox.east = bakedBox.west + widthDeg;
+  if (bakedBox.east > 180.0) {
+    bakedBox.east -= 360.0;
+  }
+  return std::make_pair(baked, bakedBox);
+}
+
+GeoRect kmlOverlayBounds(const KmlLatLonBox& box, const QString& crs)
 {
   std::vector<QPointF> corners;
-  if (box.quad.size() == 4) {
+  if (!kmlPictureIsGeographic(crs) && placementOf(box, crs)) {
+    // Its edges, which may bow between the corners.
+    constexpr int32_t steps = 16;
+    for (int32_t k = 0; k <= steps; ++k) {
+      const double f = static_cast<double>(k) / steps;
+      for (const QPointF& uv : {QPointF(f, 0.0), QPointF(f, 1.0),
+                                QPointF(0.0, f), QPointF(1.0, f)}) {
+        corners.push_back(kmlOverlayGroundPoint(box, uv.x(), uv.y(), crs));
+      }
+    }
+  } else if (box.quad.size() == 4) {
     const std::array<QPointF, 4> q = quadCorners(box);
     corners.assign(q.begin(), q.end());
   } else {
@@ -314,7 +694,18 @@ KmlGroundOverlayProvider::KmlGroundOverlayProvider(
   if (feature != nullptr && feature->kind == KmlFeature::Kind::GroundOverlay &&
       feature->latLonBox) {
     m_overlay = feature;
-    m_bounds = kmlOverlayBounds(*feature->latLonBox);
+    m_box = *feature->latLonBox;
+    m_crs = kmlPictureCrsIsUsable(feature->pictureCrs) ? feature->pictureCrs
+                                                       : QString();
+    m_bounds = kmlOverlayBounds(m_box, m_crs);
+    if (feature->bakedPicture && !kmlPictureIsGeographic(m_crs)) {
+      // Drawn instead if the original can't be read: its box too.
+      const GeoRect baked = kmlOverlayBounds(feature->bakedPicture->box);
+      m_bounds.westDeg = std::min(m_bounds.westDeg, baked.westDeg);
+      m_bounds.eastDeg = std::max(m_bounds.eastDeg, baked.eastDeg);
+      m_bounds.southDeg = std::min(m_bounds.southDeg, baked.southDeg);
+      m_bounds.northDeg = std::max(m_bounds.northDeg, baked.northDeg);
+    }
   }
 }
 
@@ -374,10 +765,27 @@ bool KmlGroundOverlayProvider::picture(const std::atomic<bool>& cancelled)
   } else {
     image = QImage::fromData(readKmlLocalFile(where));
   }
+  KmlLatLonBox box = m_box;
+  QString crs = m_crs;
+  if (image.isNull() && m_overlay->bakedPicture &&
+      !kmlPictureIsGeographic(m_crs)) {
+    // The original is gone (or its CRS unknown here): the copy other
+    // programs draw, in longitude and latitude.
+    const QString baked =
+        resolveKmlHref(*m_document, m_overlay->bakedPicture->href);
+    if (!baked.startsWith(QLatin1String("http://")) &&
+        !baked.startsWith(QLatin1String("https://"))) {
+      image = QImage::fromData(readKmlLocalFile(baked));
+      box = m_overlay->bakedPicture->box;
+      crs.clear();
+    }
+  }
   // Tinted once: KML multiplies the picture by the colour.
   image = kmlTintedPicture(image, m_overlay->color);
   const std::lock_guard<std::mutex> lock(m_mutex);
   m_image = image;
+  m_box = box;
+  m_crs = crs;
   m_read = true;
   return true;
 }
@@ -407,34 +815,27 @@ KmlGroundOverlayProvider::loadTileImage(TileKey key,
     return result;
   }
   QImage source;
+  KmlLatLonBox box;
+  QString crs;
   {
     const std::lock_guard<std::mutex> lock(m_mutex);
     source = m_image;
+    box = m_box;
+    crs = m_crs;
   }
   if (source.isNull()) {
     return result;
   }
+  const std::optional<PicturePlacement> placement = placementOf(box, crs);
+  if (!placement) {
+    return result;
+  }
   QImage image(tilePx, tilePx, QImage::Format_ARGB32);
   image.fill(Qt::transparent);
-  bool any = false;
-  const KmlLatLonBox box = m_overlay->latLonBox.value_or(KmlLatLonBox{});
-  for (int32_t j = 0; j < tilePx; ++j) {
-    if (cancelled.load()) {
-      result.outcome = ImageLoadResult::Outcome::Cancelled;
-      return result;
-    }
-    const double lat =
-        tile.northDeg - (j + 0.5) / tilePx * (tile.northDeg - tile.southDeg);
-    QRgb* row = reinterpret_cast<QRgb*>(image.scanLine(j));
-    for (int32_t i = 0; i < tilePx; ++i) {
-      const double lon =
-          tile.westDeg + (i + 0.5) / tilePx * (tile.eastDeg - tile.westDeg);
-      const std::optional<QPointF> uv = kmlOverlayImagePoint(box, lon, lat);
-      if (uv) {
-        row[i] = sample(source, *uv);
-        any = true;
-      }
-    }
+  const bool any = drawPicture(image, tile, source, *placement, &cancelled);
+  if (cancelled.load()) {
+    result.outcome = ImageLoadResult::Outcome::Cancelled;
+    return result;
   }
   if (!any) {
     return result;

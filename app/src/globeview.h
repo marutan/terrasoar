@@ -374,11 +374,12 @@ public:
   /**
    * Draws @p image on the ground where @p box places it, over the imagery,
    * at @p opacity (its layer's), with its outline (a null image: the
-   * outline only): a GroundOverlay being reshaped. Shown until
-   * clearGroundOverlayPreview().
+   * outline only): a GroundOverlay being reshaped, its picture in @p crs
+   * (KmlFeature::pictureCrs). Shown until clearGroundOverlayPreview().
    */
   void setGroundOverlayPreview(QImage image, const KmlLatLonBox& box,
-                               double opacity = 1.0);
+                               double opacity = 1.0,
+                               const QString& crs = QString());
 
   /** Stops drawing the ground overlay preview. */
   void clearGroundOverlayPreview();
@@ -838,6 +839,7 @@ private:
     QImage image;
     KmlLatLonBox box;
     double opacity = 1.0;
+    QString crs;
   };
   /** The ground overlay preview drawn, if any. */
   std::optional<OverlayPreview> m_overlayPreview;

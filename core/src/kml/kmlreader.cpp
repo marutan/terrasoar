@@ -208,8 +208,24 @@ public:
     source.startEnd = m_xml->characterOffset();
     QString last;
     int64_t at = 0;
+    std::optional<ProjectedPicture> projected;
     while (nextStart(&at, &source.endBegin)) {
       const QString n = m_xml->name().toString();
+      if (kind == KmlFeature::Kind::GroundOverlay &&
+          n == QLatin1String("projectedPicture")) {
+        m_featureBegin = at;
+        projected = projectedPicture();
+        if (m_keep) {
+          KmlSourcePart part;
+          part.begin = at;
+          part.kind = KmlSourcePart::Kind::Known;
+          part.slot = n;
+          part.end = m_xml->characterOffset();
+          source.parts.push_back(std::move(part));
+        }
+        last = n;
+        continue;
+      }
       const std::size_t children = f.children.size();
       m_featureBegin = at;
       KmlSourcePart part;
@@ -231,6 +247,18 @@ public:
         part.end = m_xml->characterOffset();
         source.parts.push_back(std::move(part));
       }
+    }
+    if (projected && !projected->crs.isEmpty() && !projected->href.isEmpty()) {
+      // The file's Icon and LatLonBox are the copy other programs draw;
+      // Terra Soar edits the original, in its CRS.
+      f.bakedPicture =
+          KmlBakedPicture{f.iconHref, f.latLonBox.value_or(KmlLatLonBox{})};
+      if (!f.latLonBox) {
+        f.bakedPicture.reset();
+      }
+      f.iconHref = projected->href;
+      f.latLonBox = projected->box;
+      f.pictureCrs = projected->crs;
     }
     if (m_keep) {
       source.end = m_xml->characterOffset();
@@ -745,6 +773,39 @@ private:
       }
     }
     return r;
+  }
+
+  /** Terra Soar's ts:projectedPicture (see KmlFeature::pictureCrs). */
+  struct ProjectedPicture {
+    QString crs;
+    QString href;
+    KmlLatLonBox box;
+  };
+
+  ProjectedPicture projectedPicture()
+  {
+    ProjectedPicture picture;
+    picture.crs =
+        m_xml->attributes().value(QLatin1String("crs")).toString().trimmed();
+    while (m_xml->readNextStartElement()) {
+      const QString n = m_xml->name().toString();
+      if (n == QLatin1String("href")) {
+        picture.href = text().trimmed();
+      } else if (n == QLatin1String("LatLonBox")) {
+        picture.box = latLonBox(picture.box);
+      } else if (n == QLatin1String("LatLonQuad")) {
+        while (m_xml->readNextStartElement()) {
+          if (m_xml->name() == QLatin1String("coordinates")) {
+            picture.box.quad = coordinates(text());
+          } else {
+            m_xml->skipCurrentElement();
+          }
+        }
+      } else {
+        m_xml->skipCurrentElement();
+      }
+    }
+    return picture;
   }
 
   KmlLatLonBox latLonBox(KmlLatLonBox box)
