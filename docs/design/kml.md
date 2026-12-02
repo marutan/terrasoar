@@ -186,6 +186,45 @@ Its deepest level is one past where the tiles' pixels match the
 picture's. `altitude` is not used: the picture is always draped
 (clampToGround); drawOrder is the order in the layer tree.
 
+**Projected pictures.** KML's pictures are in longitude and latitude, but
+most pictures people put on a map aren't: screenshots of web maps are Web
+Mercator, national maps are on their grid. A ground overlay Terra Soar
+makes can say which CRS its picture is in (`KmlFeature::pictureCrs`, an
+EPSG code; empty for longitude and latitude), asked when it is added and
+changed in its Properties (Picture tab). The picture's corners stay where
+the box or quad puts them, so the handles and dragging are as before;
+between them it is linear in the CRS's plane: the corners are projected
+(`threadCrsTransform()`, PROJ), a point on the picture is the bilinear
+stretch between them there, taken back to the ground, and a place on the
+ground is projected and found in the quad (`inQuad()`, solved in its
+numerically stable form, since a nearly parallelogram quad in metres
+lost its precision). So a Web Mercator picture's rows are evenly spaced
+in northing: one from 0° to 60° N has its middle row at 35.26°, not 30°.
+A cylindrical CRS's x goes on past the antimeridian (a world's width
+further), so pictures across it stay whole. The provider projects a
+17 × 17 grid of each tile's points and interpolates between them, not
+PROJ for every pixel; the drag preview and click picking take the CRS
+too. Edges may bow between the corners, so its bounds come from points
+along them.
+
+Other programs don't know the CRS, so a file keeps two pictures:
+
+- `Icon` and `LatLonBox` are a copy baked into longitude and latitude
+  (`kmlBakedPicture()`: the picture resampled over the rectangle it
+  covers, north up, about as detailed as the original at its middle, at
+  most 8192 pixels a side, transparent around it), which Google Earth,
+  QGIS and GDAL draw where Terra Soar does;
+- `<ts:projectedPicture xmlns:ts="https://github.com/marutan/terrasoar/kml/1"
+  crs="EPSG:3857">` holds the original's address (`ts:href`) and the box
+  or quad it is edited in. Other programs skip it.
+
+Reading one, `iconHref`, `latLonBox` and `pictureCrs` are the original's
+and `bakedPicture` the copy's. Saving bakes the copy again from the
+original: into the KMZ as `files/<picture>-lonlat.png`, or beside a .kml
+in `<name>_files/`. An overlay whose original can't be read (moved, or
+on the web) keeps the copy it had, and is drawn from it, in longitude and
+latitude.
+
 **ScreenOverlay.** Each is a layer of its own (a `kml` source naming the
 overlay), so it can be switched off. The main window hands the visible
 ones to `GlobeView` (`ScreenOverlayDraw`: the picture through

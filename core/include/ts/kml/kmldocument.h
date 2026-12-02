@@ -293,6 +293,19 @@ struct KmlLatLonBox {
   std::vector<KmlCoordinate> quad;
 };
 
+/**
+ * A GroundOverlay's picture as other programs see it, when Terra Soar
+ * keeps a projected one (KmlFeature::pictureCrs): a copy resampled into
+ * longitude and latitude and the box it fills (the file's Icon and
+ * LatLonBox), drawn when the original can't be read.
+ */
+struct KmlBakedPicture {
+  /** The copy's address (Icon href). */
+  QString href;
+  /** Where it goes: north up, no rotation. */
+  KmlLatLonBox box;
+};
+
 /** ScreenOverlay's placement. */
 struct KmlScreenPlacement {
   /** The point of the image placed at screenXY. */
@@ -433,6 +446,16 @@ struct KmlFeature {
   int32_t drawOrder = 0;
   /** GroundOverlay: where, at which height and how. */
   std::optional<KmlLatLonBox> latLonBox;
+  /**
+   * GroundOverlay: the CRS its picture is drawn in ("EPSG:3857", say;
+   * empty for longitude and latitude, as KML's own): the picture is
+   * linear in it between its corners, placed by latLonBox. Kept in
+   * Terra Soar's ts:projectedPicture, with iconHref and latLonBox; the
+   * file's Icon and LatLonBox hold bakedPicture.
+   */
+  QString pictureCrs;
+  /** GroundOverlay with a pictureCrs: the copy other programs draw. */
+  std::optional<KmlBakedPicture> bakedPicture;
   /** GroundOverlay: its height, metres. */
   double altitudeM = 0.0;
   /** How the heights are measured. */

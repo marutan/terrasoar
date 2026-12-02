@@ -170,7 +170,7 @@ jobs:
           python3 tools/checks/run_static_analysis.py --build-dir build-analyze \
             --self-test
           python3 tools/checks/run_static_analysis.py --build-dir build-analyze \
-            --no-build --report-dir analysis-report
+            --no-build --report-dir analysis-report --keep-going
 
       - uses: actions/upload-artifact@v7
         if: always()

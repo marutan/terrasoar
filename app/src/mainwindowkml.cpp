@@ -50,6 +50,7 @@
 #include "kmlpropertiesdialog.h"
 #include "layertreedock.h"
 #include "mainwindow.h"
+#include "pictureprojection.h"
 #include "ts/kml/kmlfeatureprovider.h"
 #include "ts/kml/kmloverlays.h"
 #include "ts/kml/kmlreader.h"
@@ -714,7 +715,8 @@ bool MainWindow::addKmlHole(const std::vector<LonLat>& corners)
 }
 
 bool MainWindow::addKmlGroundOverlay(const QString& image,
-                                     const RegionGeometry& area)
+                                     const RegionGeometry& area,
+                                     const QString& crs)
 {
   if (image.isEmpty() || !area.isValid()) {
     return false;
@@ -730,6 +732,7 @@ bool MainWindow::addKmlGroundOverlay(const QString& image,
   box.south = extent.southDeg;
   box.north = extent.northDeg;
   overlay.latLonBox = box;
+  overlay.pictureCrs = kmlPictureIsGeographic(crs) ? QString() : crs;
   return addKmlFeatureToActive(tr("Add Ground Overlay"), overlay);
 }
 
@@ -972,6 +975,14 @@ void MainWindow::startKmlDrawing(int32_t kind)
       m_kmlDrawing = NotDrawing;
       return;
     }
+    PictureProjectionDialog projection(
+        m_kmlOverlayImage, PictureProjectionDialog::lastCrs(), this);
+    if (projection.exec() != QDialog::Accepted) {
+      m_kmlDrawing = NotDrawing;
+      return;
+    }
+    m_kmlOverlayCrs = projection.crs();
+    PictureProjectionDialog::setLastCrs(m_kmlOverlayCrs);
     m_globeView->startRegionDrawing(GlobeView::RegionDrawing::Rectangle);
     break;
   }
@@ -1002,7 +1013,7 @@ void MainWindow::kmlRegionDrawn(const RegionGeometry& region)
     addKmlHole(region.vertices());
     break;
   case DrawingOverlay:
-    addKmlGroundOverlay(m_kmlOverlayImage, region);
+    addKmlGroundOverlay(m_kmlOverlayImage, region, m_kmlOverlayCrs);
     break;
   default:
     break;
@@ -1074,7 +1085,8 @@ std::optional<MainWindow::KmlHit> MainWindow::kmlItemAt(LonLat point,
     const KmlFeature* overlay =
         document ? kmlFeatureAt(*document, path) : nullptr;
     if (overlay != nullptr && overlay->latLonBox &&
-        kmlOverlayImagePoint(*overlay->latLonBox, point.lonDeg, point.latDeg)) {
+        kmlOverlayImagePoint(*overlay->latLonBox, point.lonDeg, point.latDeg,
+                             overlay->pictureCrs)) {
       return KmlHit{file, path, kmlNodeFor(file, path)};
     }
   }
@@ -1235,7 +1247,7 @@ void MainWindow::kmlHandleDragged(int32_t index, LonLat to,
     applyImageryDraws(drawnStack(), &errors);
   }
   m_globeView->setGroundOverlayPreview(m_kmlDragPicture, *moved.latLonBox,
-                                       m_kmlDragAlpha);
+                                       m_kmlDragAlpha, moved.pictureCrs);
 }
 
 void MainWindow::endKmlDragPreview()

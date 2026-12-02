@@ -25,15 +25,18 @@
 #include <set>
 #include <utility>
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QSaveFile>
 #include <QUrl>
 
 #include <cpl_conv.h>
 
+#include "ts/kml/kmloverlays.h"
 #include "ts/kml/kmlreader.h"
 
 namespace ts
@@ -50,6 +53,12 @@ QString kmlNamespace()
 QString gxNamespace()
 {
   return QStringLiteral("http://www.google.com/kml/ext/2.2");
+}
+
+/** Terra Soar's own elements (ts:projectedPicture). */
+QString tsNamespace()
+{
+  return QStringLiteral("https://github.com/marutan/terrasoar/kml/1");
 }
 
 QString atomNamespace()
@@ -639,13 +648,24 @@ private:
                                    QString::number(f.drawOrder));
   }
 
+  /** The picture other programs draw: the baked copy, if any. */
+  static const KmlBakedPicture* baked(const KmlFeature& f)
+  {
+    if (f.pictureCrs.isEmpty() || !f.bakedPicture) {
+      return nullptr;
+    }
+    return &*f.bakedPicture;
+  }
+
   QString iconElement(const KmlFeature& f, int32_t d) const
   {
-    return f.iconHref.isEmpty()
+    const KmlBakedPicture* copy = baked(f);
+    const QString& href = copy != nullptr ? copy->href : f.iconHref;
+    return href.isEmpty()
                ? QString()
                : QStringLiteral("<Icon>%1%2</Icon>")
                      .arg(newline(d + 1) +
-                              leaf(QStringLiteral("href"), escaped(f.iconHref)),
+                              leaf(QStringLiteral("href"), escaped(href)),
                           newline(d));
   }
 
@@ -663,10 +683,17 @@ private:
 
   QString latLonBoxElement(const KmlFeature& f, int32_t d) const
   {
-    if (!f.latLonBox || f.latLonBox->quad.size() == 4) {
+    if (const KmlBakedPicture* copy = baked(f)) {
+      return latLonBox(copy->box, d);
+    }
+    return f.latLonBox ? latLonBox(*f.latLonBox, d) : QString();
+  }
+
+  QString latLonBox(const KmlLatLonBox& b, int32_t d) const
+  {
+    if (b.quad.size() == 4) {
       return QString();
     }
-    const KmlLatLonBox& b = *f.latLonBox;
     return subStyle(QStringLiteral("LatLonBox"),
                     {leaf(QStringLiteral("north"), number(b.north)),
                      leaf(QStringLiteral("south"), number(b.south)),
@@ -680,13 +707,40 @@ private:
 
   QString latLonQuadElement(const KmlFeature& f, int32_t d) const
   {
-    if (!f.latLonBox || f.latLonBox->quad.size() != 4) {
+    if (const KmlBakedPicture* copy = baked(f)) {
+      return latLonQuad(copy->box, d);
+    }
+    return f.latLonBox ? latLonQuad(*f.latLonBox, d) : QString();
+  }
+
+  QString latLonQuad(const KmlLatLonBox& b, int32_t d) const
+  {
+    if (b.quad.size() != 4) {
       return QString();
     }
     return gxStart(QStringLiteral("LatLonQuad")) + newline(d + 1) +
-           leaf(QStringLiteral("coordinates"),
-                coordinatesText(f.latLonBox->quad)) +
+           leaf(QStringLiteral("coordinates"), coordinatesText(b.quad)) +
            newline(d) + QStringLiteral("</gx:LatLonQuad>");
+  }
+
+  /**
+   * Terra Soar's projected picture: its CRS, the original picture and the
+   * place it is edited in (the file's Icon and LatLonBox are the baked
+   * copy's). Other programs skip it.
+   */
+  QString projectedPictureElement(const KmlFeature& f, int32_t d) const
+  {
+    if (f.pictureCrs.isEmpty() || !f.latLonBox) {
+      return QString();
+    }
+    const KmlLatLonBox& b = *f.latLonBox;
+    return QStringLiteral("<ts:projectedPicture xmlns:ts=\"%1\" crs=\"%2\">")
+               .arg(tsNamespace(), escaped(f.pictureCrs)) +
+           newline(d + 1) +
+           QStringLiteral("<ts:href>%1</ts:href>").arg(escaped(f.iconHref)) +
+           newline(d + 1) +
+           (b.quad.size() == 4 ? latLonQuad(b, d + 1) : latLonBox(b, d + 1)) +
+           newline(d) + QStringLiteral("</ts:projectedPicture>");
   }
 
   QString overlayXYElement(const KmlFeature& f, int32_t /*d*/) const
@@ -749,10 +803,11 @@ const QStringList& slotsOf(KmlFeature::Kind kind)
       common + QStringList{QStringLiteral("geometry")};
   static const QStringList ground =
       common +
-      QStringList{QStringLiteral("color"),        QStringLiteral("drawOrder"),
-                  QStringLiteral("Icon"),         QStringLiteral("altitude"),
-                  QStringLiteral("altitudeMode"), QStringLiteral("LatLonBox"),
-                  QStringLiteral("LatLonQuad")};
+      QStringList{
+          QStringLiteral("color"),        QStringLiteral("drawOrder"),
+          QStringLiteral("Icon"),         QStringLiteral("altitude"),
+          QStringLiteral("altitudeMode"), QStringLiteral("LatLonBox"),
+          QStringLiteral("LatLonQuad"),   QStringLiteral("projectedPicture")};
   static const QStringList screen =
       common +
       QStringList{QStringLiteral("color"),    QStringLiteral("drawOrder"),
@@ -829,6 +884,7 @@ QString Builder::element(const KmlFeature& f, const QString& slot,
       {QStringLiteral("altitudeMode"), &Builder::altitudeModeElement},
       {QStringLiteral("LatLonBox"), &Builder::latLonBoxElement},
       {QStringLiteral("LatLonQuad"), &Builder::latLonQuadElement},
+      {QStringLiteral("projectedPicture"), &Builder::projectedPictureElement},
       {QStringLiteral("overlayXY"), &Builder::overlayXYElement},
       {QStringLiteral("screenXY"), &Builder::screenXYElement},
       {QStringLiteral("rotationXY"), &Builder::rotationXYElement},
@@ -1116,6 +1172,9 @@ void collectHrefs(KmlFeature& f, const std::function<void(QString&)>& visit)
       f.kind == KmlFeature::Kind::ScreenOverlay) {
     visit(f.iconHref);
   }
+  if (f.bakedPicture) {
+    visit(f.bakedPicture->href);
+  }
   for (KmlFeature& child : f.children) {
     collectHrefs(child, visit);
   }
@@ -1282,12 +1341,84 @@ kmzMembers(const KmlDocument& document, KmlDocument& copy, QStringList* missing)
   return members;
 }
 
+/** A projected picture's copy in longitude and latitude, to be stored. */
+struct BakedPicture {
+  KmlFeature* overlay = nullptr;
+  QByteArray png;
+  KmlLatLonBox box;
+};
+
+void collectProjected(KmlFeature& f, std::vector<KmlFeature*>& found)
+{
+  if (f.kind == KmlFeature::Kind::GroundOverlay && f.latLonBox &&
+      !kmlPictureIsGeographic(f.pictureCrs)) {
+    found.push_back(&f);
+  }
+  for (KmlFeature& child : f.children) {
+    collectProjected(child, found);
+  }
+}
+
+/**
+ * The copies other programs draw of @p copy's projected pictures (read
+ * through @p document, whose addresses @p copy still has). An overlay
+ * whose picture can't be read keeps the copy it had.
+ */
+std::vector<BakedPicture> bakePictures(const KmlDocument& document,
+                                       KmlDocument& copy)
+{
+  std::vector<KmlFeature*> projected;
+  collectProjected(copy.root, projected);
+  std::vector<BakedPicture> baked;
+  for (KmlFeature* overlay : projected) {
+    const QImage original = kmlOverlayLocalOriginal(document, *overlay);
+    const std::optional<std::pair<QImage, KmlLatLonBox>> made =
+        kmlBakedPicture(original, overlay->latLonBox.value_or(KmlLatLonBox{}),
+                        overlay->pictureCrs);
+    if (!made) {
+      continue;
+    }
+    BakedPicture picture;
+    picture.overlay = overlay;
+    QBuffer buffer(&picture.png);
+    buffer.open(QIODevice::WriteOnly);
+    made->first.save(&buffer, "PNG");
+    picture.box = made->second;
+    baked.push_back(std::move(picture));
+  }
+  return baked;
+}
+
+/** A name for @p overlay's baked copy, not yet in @p taken. */
+QString bakedName(const KmlFeature& overlay, std::set<QString>& taken)
+{
+  QString base = QFileInfo(QUrl(overlay.iconHref).isLocalFile()
+                               ? QUrl(overlay.iconHref).toLocalFile()
+                               : overlay.iconHref)
+                     .completeBaseName();
+  if (base.isEmpty()) {
+    base = QStringLiteral("overlay");
+  }
+  QString name = base + QStringLiteral("-lonlat.png");
+  for (int32_t n = 2; !taken.insert(name).second; ++n) {
+    name = QStringLiteral("%1-%2-lonlat.png").arg(base).arg(n);
+  }
+  return name;
+}
+
 bool writeKmz(const KmlDocument& document, const QString& path,
               QString* errorString, QStringList* missing)
 {
   KmlDocument copy = document;
-  const std::map<QString, QByteArray> members =
-      kmzMembers(document, copy, missing);
+  const std::vector<BakedPicture> baked = bakePictures(document, copy);
+  std::map<QString, QByteArray> members = kmzMembers(document, copy, missing);
+  std::set<QString> taken;
+  for (const BakedPicture& picture : baked) {
+    const QString member =
+        QStringLiteral("files/") + bakedName(*picture.overlay, taken);
+    members[member] = picture.png;
+    picture.overlay->bakedPicture = KmlBakedPicture{member, picture.box};
+  }
   const QString part = path + QStringLiteral(".part");
   QFile::remove(part);
   void* zip = CPLCreateZip(part.toUtf8().constData(), nullptr);
@@ -1324,8 +1455,29 @@ bool writeKmlFile(const KmlDocument& document, const QString& path,
   if (path.endsWith(QLatin1String(".kmz"), Qt::CaseInsensitive)) {
     return writeKmz(document, path, errorString, missing);
   }
+  // Projected pictures' copies beside it, in <name>_files.
+  KmlDocument copy = document;
+  const std::vector<BakedPicture> baked = bakePictures(document, copy);
+  const QFileInfo info(path);
+  const QString folder = info.completeBaseName() + QStringLiteral("_files");
+  std::set<QString> taken;
+  for (const BakedPicture& picture : baked) {
+    if (!info.dir().mkpath(folder)) {
+      return writeFailed(errorString, info.dir().filePath(folder),
+                         QCoreApplication::translate(
+                             "ts::KmlWriter", "the folder can't be made."));
+    }
+    const QString href =
+        folder + QLatin1Char('/') + bakedName(*picture.overlay, taken);
+    QSaveFile image(info.dir().filePath(href));
+    if (!image.open(QIODevice::WriteOnly) ||
+        image.write(picture.png) != picture.png.size() || !image.commit()) {
+      return writeFailed(errorString, image.fileName(), image.errorString());
+    }
+    picture.overlay->bakedPicture = KmlBakedPicture{href, picture.box};
+  }
   QSaveFile file(path);
-  const QByteArray bytes = writeKml(document);
+  const QByteArray bytes = writeKml(copy);
   if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() ||
       !file.commit()) {
     return writeFailed(errorString, path, file.errorString());

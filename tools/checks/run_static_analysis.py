@@ -18,19 +18,24 @@
 # You should have received a copy of the GNU General Public License
 # along with this program; if not, see <https://www.gnu.org/licenses/>.
 
-"""Runs the static analysis CI runs: clang-tidy, clazy and cppcheck.
+"""Runs the static analysis CI runs: cppcheck, clazy and clang-tidy.
 
 Builds the project with Qt 6 and Clang (CONFIG+=compiledb) in its own build
 directory, merges the compile-database fragments, then runs each tool on our
-own sources. Any finding in our own files fails the run. Findings located in
-Qt or other third-party headers are listed as ignored, not counted.
+own sources, quickest first: cppcheck, then clazy, then clang-tidy. Each
+tool's results are reported as soon as it finishes, and the run stops at the
+first tool with findings (or that can't run), unless --keep-going is given.
+Any finding in our own files fails the run. Findings located in Qt or other
+third-party headers are listed as ignored, not counted.
 
 Usage: run_static_analysis.py [options]
 
   --build-dir DIR    analysis build directory (default: build-analyze/)
   --changed [BASE]   only files changed since BASE (default origin/main),
                      plus uncommitted changes; a changed header means all
-  --tools LIST       comma-separated subset of clang-tidy,clazy,cppcheck
+  --tools LIST       comma-separated subset of cppcheck,clazy,clang-tidy
+                     (run in that order whatever the order given)
+  --keep-going       run every tool even after one has findings (CI)
   --report-dir DIR   also write <tool>.txt reports there (CI artefacts)
   --self-test        check that each tool still reports the known-bad code
                      in tests/static_analysis/ (see the README there)
@@ -63,7 +68,8 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SOURCE_DIRS = ("core", "app", "tools", "tests")
 HEADER_EXTENSIONS = (".h", ".hpp")
-TOOLS = ("clang-tidy", "clazy", "cppcheck")
+# In the order they run: quickest first.
+TOOLS = ("cppcheck", "clazy", "clang-tidy")
 
 # clazy has no configuration file, so its checks are set here. Everything up
 # to level 2, except (each with its reason, also in docs/coding-standards.md):
@@ -401,21 +407,36 @@ def own_includes_only(arguments, directory, build_dir):
 RUNNERS = {"clang-tidy": run_clang_tidy, "clazy": run_clazy, "cppcheck": run_cppcheck}
 
 
-def analyse(build_dir, files, tools, jobs):
-    """Returns {tool: (findings, ignored, problem)}."""
-    results = {}
-    for tool in tools:
-        print(f"--- {tool} ({len(files)} file(s))", flush=True)
-        outputs, command = RUNNERS[tool](build_dir, files, jobs)
-        if outputs is None:
-            results[tool] = (set(), set(), command)
-            continue
-        print(f"    {tool_version(command)}", flush=True)
-        findings, ignored = set(), set()
-        for output in outputs:
-            parse(output, build_dir, findings, ignored)
-        results[tool] = (findings, ignored, None)
-    return results
+def analyse_one(build_dir, files, tool, jobs):
+    """Runs @p tool; returns (findings, ignored, problem)."""
+    print(f"--- {tool} ({len(files)} file(s))", flush=True)
+    outputs, command = RUNNERS[tool](build_dir, files, jobs)
+    if outputs is None:
+        return set(), set(), command
+    print(f"    {tool_version(command)}", flush=True)
+    findings, ignored = set(), set()
+    for output in outputs:
+        parse(output, build_dir, findings, ignored)
+    return findings, ignored, None
+
+
+def report(tool, findings, ignored, problem, report_dir):
+    """Prints @p tool's results (and writes them to @p report_dir)."""
+    lines = []
+    if problem:
+        lines.append(f"{tool}: {problem}")
+    lines += sorted(findings)
+    if ignored:
+        lines.append(f"{tool}: {len(ignored)} finding(s) in third-party "
+                     "headers ignored:")
+        lines += [f"    {line}" for line in sorted(ignored)]
+    lines.append(f"{tool}: {len(findings)} finding(s).")
+    print("\n".join(lines), flush=True)
+    if report_dir:
+        os.makedirs(report_dir, exist_ok=True)
+        with open(os.path.join(report_dir, f"{tool}.txt"), "w",
+                  encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
 
 
 # --- Self-test ------------------------------------------------------------------
@@ -477,15 +498,17 @@ def main(argv):
     parser.add_argument("--tools", default=",".join(TOOLS))
     parser.add_argument("--report-dir")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--keep-going", action="store_true")
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument("--build-only", action="store_true")
     parser.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 2)
     args = parser.parse_args(argv[1:])
 
-    tools = [tool.strip() for tool in args.tools.split(",") if tool.strip()]
-    unknown = set(tools) - set(TOOLS)
+    chosen = {tool.strip() for tool in args.tools.split(",") if tool.strip()}
+    unknown = chosen - set(TOOLS)
     if unknown:
         parser.error(f"unknown tool(s): {', '.join(sorted(unknown))}")
+    tools = [tool for tool in TOOLS if tool in chosen]
     build_dir = os.path.abspath(args.build_dir)
 
     if not args.no_build:
@@ -510,28 +533,21 @@ def main(argv):
             print(f"No analysed source files changed since {args.changed}.")
             return 0
 
-    results = analyse(build_dir, files, tools, args.jobs)
-
+    # Each tool's results as soon as it finishes; stop at the first that
+    # fails, as the later ones are slower, unless asked to keep going.
     total = 0
     problems = 0
-    for tool, (findings, ignored, problem) in results.items():
-        lines = []
-        if problem:
-            problems += 1
-            lines.append(f"{tool}: {problem}")
-        lines += sorted(findings)
-        if ignored:
-            lines.append(f"{tool}: {len(ignored)} finding(s) in third-party "
-                         "headers ignored:")
-            lines += [f"    {line}" for line in sorted(ignored)]
-        lines.append(f"{tool}: {len(findings)} finding(s).")
+    for index, tool in enumerate(tools):
+        findings, ignored, problem = analyse_one(build_dir, files, tool,
+                                                 args.jobs)
+        report(tool, findings, ignored, problem, args.report_dir)
         total += len(findings)
-        print("\n".join(lines), flush=True)
-        if args.report_dir:
-            os.makedirs(args.report_dir, exist_ok=True)
-            with open(os.path.join(args.report_dir, f"{tool}.txt"), "w",
-                      encoding="utf-8") as handle:
-                handle.write("\n".join(lines) + "\n")
+        problems += 1 if problem else 0
+        rest = tools[index + 1:]
+        if (findings or problem) and rest and not args.keep_going:
+            print(f"Stopped after {tool}; not run: {', '.join(rest)} "
+                  "(--keep-going runs them anyway).", flush=True)
+            break
 
     if problems:
         print(f"Static analysis: {problems} tool(s) could not run.", file=sys.stderr)

@@ -2698,6 +2698,10 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <source>%1, %2, %3 m away</source>
             <translation>%1, %2, %3 m away</translation>
         </message>
+        <message>
+            <source>Picture</source>
+            <translation>Picture</translation>
+        </message>
     </context>
     <context>
         <name>ts::KmlReader</name>
@@ -2743,6 +2747,10 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>it can't be replaced.</source>
             <translation>it can't be replaced.</translation>
+        </message>
+        <message>
+            <source>the folder can't be made.</source>
+            <translation>the folder can't be made.</translation>
         </message>
     </context>
     <context>
@@ -4520,6 +4528,48 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>Remove “%1” from this computer? Where it replaced data of the base pack, the base pack's is used again.</source>
             <translation>Remove “%1” from this computer? Where it replaced data of the base pack, the base pack's is used again.</translation>
+        </message>
+    </context>
+    <context>
+        <name>ts::PictureProjectionChooser</name>
+        <message>
+            <source>&amp;Web Mercator: web maps and screenshots of them</source>
+            <translation>&amp;Web Mercator: web maps and screenshots of them</translation>
+        </message>
+        <message>
+            <source>&amp;Longitude and latitude: evenly spaced in degrees, as KML's own</source>
+            <translation>&amp;Longitude and latitude: evenly spaced in degrees, as KML's own</translation>
+        </message>
+        <message>
+            <source>&amp;Other, by its EPSG code:</source>
+            <translation>&amp;Other, by its EPSG code:</translation>
+        </message>
+        <message>
+            <source>27700, say</source>
+            <translation>27700, say</translation>
+        </message>
+        <message>
+            <source>Type the number of an EPSG code.</source>
+            <translation>Type the number of an EPSG code.</translation>
+        </message>
+        <message>
+            <source>This CRS is not known here.</source>
+            <translation>This CRS is not known here.</translation>
+        </message>
+        <message>
+            <source>The picture is evenly spaced in %1's metres.</source>
+            <translation>The picture is evenly spaced in %1's metres.</translation>
+        </message>
+    </context>
+    <context>
+        <name>ts::PictureProjectionDialog</name>
+        <message>
+            <source>The Picture's Projection</source>
+            <translation>The Picture's Projection</translation>
+        </message>
+        <message>
+            <source>Which projection is "%1" in? Its corners go where you drag them; between them it is drawn in this projection.</source>
+            <translation>Which projection is "%1" in? Its corners go where you drag them; between them it is drawn in this projection.</translation>
         </message>
     </context>
     <context>

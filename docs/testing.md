@@ -212,7 +212,8 @@ make analyze                                            # from a build directory
 python3 tools/checks/run_static_analysis.py --changed   # only your changes
 ```
 
-Runs clang-tidy, clazy and cppcheck (see
+Runs cppcheck, clazy and clang-tidy, in that order, stopping at the first
+with findings unless `--keep-going` is given (see
 [building.md](building.md#static-analysis) and
 [coding-standards.md](coding-standards.md#warnings-and-static-analysis)).
 `--self-test` checks that each tool still reports the known-bad code in

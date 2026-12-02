@@ -1546,9 +1546,9 @@ void GlobeView::moveEditHandles(const std::vector<LonLat>& positions)
 }
 
 void GlobeView::setGroundOverlayPreview(QImage image, const KmlLatLonBox& box,
-                                        double opacity)
+                                        double opacity, const QString& crs)
 {
-  m_overlayPreview = OverlayPreview{std::move(image), box, opacity};
+  m_overlayPreview = OverlayPreview{std::move(image), box, opacity, crs};
   update();
 }
 
@@ -1660,7 +1660,7 @@ void GlobeView::drawGroundOverlayPreview()
     for (int32_t i = 0; i <= previewCells; ++i) {
       const QPointF place = kmlOverlayGroundPoint(
           m_overlayPreview->box, static_cast<double>(i) / previewCells,
-          static_cast<double>(j) / previewCells);
+          static_cast<double>(j) / previewCells, m_overlayPreview->crs);
       grid.push_back(groundOnScreen(LonLat{place.x(), place.y()}));
     }
   }

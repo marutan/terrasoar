@@ -234,7 +234,8 @@ public:
   bool addKmlHole(const std::vector<LonLat>& corners);
 
   /** Adds the picture @p image over @p area to the active document. */
-  bool addKmlGroundOverlay(const QString& image, const RegionGeometry& area);
+  bool addKmlGroundOverlay(const QString& image, const RegionGeometry& area,
+                           const QString& crs = QString());
 
   /** Adds a folder to the active document. */
   bool addKmlFolder();
@@ -911,6 +912,8 @@ private:
   int32_t m_kmlDrawing = 0;
   /** The picture of the ground overlay being drawn. */
   QString m_kmlOverlayImage;
+  /** Its projection (KmlFeature::pictureCrs). */
+  QString m_kmlOverlayCrs;
   /** What was copied: a document holding it and the styles it uses. */
   std::optional<KmlDocument> m_kmlClipboard;
   QMenu* m_kmlMenu = nullptr;

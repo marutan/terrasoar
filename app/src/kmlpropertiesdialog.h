@@ -49,6 +49,8 @@ class QTextBrowser;
 namespace ts
 {
 
+class PictureProjectionChooser;
+
 /**
  * Edits a KML element's name, description (with its balloon shown as it
  * will look), style, height, time, extended data and view. The style is
@@ -131,6 +133,7 @@ private:
   QDateTimeEdit* m_end = nullptr;
   QTableWidget* m_data = nullptr;
   QLabel* m_viewLabel = nullptr;
+  PictureProjectionChooser* m_projection = nullptr;
 };
 
 } // namespace ts
