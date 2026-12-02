@@ -158,9 +158,13 @@ python3 tools/checks/run_static_analysis.py --tools clang-tidy
 
 It builds the project with Qt 6 and Clang (`CONFIG+=compiledb`) in its own
 directory (`build-analyze/`, or `analyze/` under the build directory for
-`make analyze`), then runs each tool on our sources. It needs Qt 6, Clang
-and the three tools; set `QMAKE`, `CLANG_TIDY`, `CLAZY` or `CPPCHECK` to
-pick particular binaries. Any finding fails it. To fix or suppress one, see
+`make analyze`), then runs each tool on our sources, quickest first:
+cppcheck, then clazy, then clang-tidy. Each tool's findings are shown as
+soon as it finishes, and the run stops at the first tool with findings, so
+you can fix those before waiting for the slower ones; `--keep-going` runs
+all three anyway (CI does, so its reports are complete). It needs Qt 6,
+Clang and the three tools; set `QMAKE`, `CLANG_TIDY`, `CLAZY` or `CPPCHECK`
+to pick particular binaries. Any finding fails it. To fix or suppress one, see
 [coding-standards.md](coding-standards.md#warnings-and-static-analysis).
 
 clazy is built against its own LLVM version. If it reports missing built-in

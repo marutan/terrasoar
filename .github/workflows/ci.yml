@@ -516,13 +516,13 @@ jobs:
         run: |
           python3 tools/checks/run_static_analysis.py --build-dir build-analyze \
             --no-build --changed origin/${{ github.base_ref }} \
-            --report-dir analysis-report
+            --report-dir analysis-report --keep-going
 
       - name: Analyse all files (push to main)
         if: github.event_name != 'pull_request'
         run: |
           python3 tools/checks/run_static_analysis.py --build-dir build-analyze \
-            --no-build --report-dir analysis-report
+            --no-build --report-dir analysis-report --keep-going
 
       - name: Upload analysis report
         if: failure()
