@@ -692,7 +692,8 @@ private:
     {
       // The same with the mouse and keys: Ctrl held from the press on
       // the NE corner turns it as the pointer moves; Shift pressed on a
-      // side mid-drag resizes about the centre at once.
+      // side mid-drag resizes about the centre at once, and still does
+      // after it is let go; Escape ends a drag with nothing moved.
       view->setPose(ts::CameraPose{2.5, 25.0, 2.5e6, 0.0, 0.0});
       const ts::Camera& camera = view->controller().camera();
       const std::function<QPoint(double, double)> screenOf =
@@ -728,13 +729,25 @@ private:
       QTest::keyPress(view, Qt::Key_Shift);
       QVERIFY(std::abs(view->editHandles().at(8).at.lonDeg - 17.0) < 0.2);
       QTest::keyRelease(view, Qt::Key_Shift);
-      QVERIFY(std::abs(view->editHandles().at(8).at.lonDeg - 20.0) < 1e-9);
-      QTest::keyPress(view, Qt::Key_Shift);
-      QTest::mouseRelease(view, Qt::LeftButton, Qt::ShiftModifier, out);
-      QTest::keyRelease(view, Qt::Key_Shift);
+      moveTo(out, Qt::NoModifier);
+      QVERIFY(std::abs(view->editHandles().at(8).at.lonDeg - 17.0) < 0.2);
+      QTest::mouseRelease(view, Qt::LeftButton, Qt::NoModifier, out);
       QVERIFY(std::abs(box().west - 17.0) < 0.2);
       QVERIFY(std::abs(box().east - 33.0) < 0.2);
       QVERIFY(window.undoKml());
+      QCOMPARE(box().west, 20.0);
+
+      // Escape mid-drag: the handles go back, the preview goes, and
+      // letting go changes nothing.
+      QTest::mousePress(view, Qt::LeftButton, Qt::NoModifier, eastSide);
+      moveTo(out, Qt::NoModifier);
+      QVERIFY(view->hasGroundOverlayPreview());
+      QVERIFY(std::abs(view->editHandles().at(6).at.lonDeg - 33.0) < 0.2);
+      QTest::keyPress(view, Qt::Key_Escape);
+      QVERIFY(!view->hasGroundOverlayPreview());
+      QCOMPARE(view->editHandles().at(6).at.lonDeg, 30.0);
+      QTest::mouseRelease(view, Qt::LeftButton, Qt::NoModifier, out);
+      QCOMPARE(box().east, 30.0);
       QCOMPARE(box().west, 20.0);
     }
   }

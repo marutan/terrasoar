@@ -360,8 +360,11 @@ public:
   /**
    * Sets the handles of the shape being edited (none to stop): drawn on
    * the ground; left-dragging one moves it (handleDragged() as it goes,
-   * handleMoved() when let go), right-clicking a vertex asks for it to go
-   * (handleDeleteRequested()).
+   * handleMoved() when let go, handleDragCancelled() and back where it
+   * was if Escape is pressed first), right-clicking a vertex asks for it
+   * to go (handleDeleteRequested()). Shift or Ctrl, held at the press or
+   * pressed at any time during the drag, counts as held until the drag
+   * ends.
    */
   void setEditHandles(std::vector<EditHandleDraw> handles);
 
@@ -672,8 +675,9 @@ signals:
   /**
    * Edit handle @p index is being dragged and is at @p to now, with
    * @p modifiers held (emitted as the pointer moves, and as Shift or Ctrl
-   * goes down or up, before handleMoved()): Shift resizes a ground overlay
-   * about its centre, Ctrl on a corner turns it.
+   * goes down, before handleMoved()): Shift resizes a ground overlay
+   * about its centre, Ctrl on a corner turns it. Once pressed during the
+   * drag, Shift and Ctrl stay in @p modifiers until it ends.
    */
   void handleDragged(int32_t index, ts::LonLat to,
                      Qt::KeyboardModifiers modifiers);
@@ -684,6 +688,12 @@ signals:
    */
   void handleMoved(int32_t index, ts::LonLat to,
                    Qt::KeyboardModifiers modifiers);
+
+  /**
+   * The user pressed Escape while dragging edit handle @p index: the
+   * handles are back where they were, and nothing moved.
+   */
+  void handleDragCancelled(int32_t index);
 
   /** The user right-clicked vertex handle @p index: to delete it. */
   void handleDeleteRequested(int32_t index);
@@ -745,9 +755,17 @@ private:
                           QPointF at);
   /**
    * Re-emits handleDragged() if @p event is Shift or Ctrl going down
-   * (@p down) or up during a handle drag; returns true if it did.
+   * (@p down) for the first time in a handle drag; returns true if the
+   * event is Shift or Ctrl during a drag (going up changes nothing).
    */
   bool handleDragModifierChanged(const QKeyEvent* event, bool down);
+  /**
+   * Adds Shift and Ctrl in @p held to the drag's latched modifiers and
+   * returns them.
+   */
+  Qt::KeyboardModifiers latchDragModifiers(Qt::KeyboardModifiers held);
+  /** Ends the handle drag, the handles back where it started. */
+  void cancelHandleDrag();
   void drawGroundOverlayPreview();
   int32_t handleAt(QPointF positionPx);
   std::optional<QPointF> groundOnScreen(LonLat point);
@@ -833,6 +851,10 @@ private:
   std::vector<EditHandleDraw> m_editHandles;
   /** The handle being dragged, -1 for none. */
   int32_t m_dragHandle = -1;
+  /** Shift and Ctrl pressed at any time in the drag. */
+  Qt::KeyboardModifiers m_dragModifiers;
+  /** Where the handles were when the drag started. */
+  std::vector<LonLat> m_dragStart;
 
   /** A ground overlay being reshaped (setGroundOverlayPreview()). */
   struct OverlayPreview {

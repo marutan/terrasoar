@@ -301,6 +301,9 @@ void MainWindow::createKmlEditing()
             &MainWindow::kmlHandleDragged);
     connect(m_globeView, &GlobeView::handleMoved, this,
             &MainWindow::kmlHandleMoved);
+    // Escape mid-drag: nothing moved, so only the preview goes.
+    connect(m_globeView, &GlobeView::handleDragCancelled, this,
+            &MainWindow::endKmlDragPreview);
     connect(m_globeView, &GlobeView::handleDeleteRequested, this,
             &MainWindow::kmlHandleDeleted);
     connect(m_globeView, &GlobeView::lineDrawn, this,
