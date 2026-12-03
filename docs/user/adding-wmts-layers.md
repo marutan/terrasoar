@@ -59,6 +59,8 @@ work.
 | PDOK BRT background map | The Dutch government's topographic background map |
 | EMODnet Bathymetry | Depths of the European seas and the oceans. Not for navigation |
 | USGS The National Map | Topographic maps of the United States |
+| World Navigation Charts | The 1:1,000,000 Operational Navigation Charts for pilots, through Esri. Historical: not for navigation |
+| British Geological Survey | The 1:50,000 geological map of Great Britain |
 
 ## Credits
 

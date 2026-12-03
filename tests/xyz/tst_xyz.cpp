@@ -341,7 +341,8 @@ private slots:
   {
     // The catalogue that comes with the program reads; every entry credits
     // its source and links its terms; OpenStreetMap's volunteer-run tile
-    // servers, Google's unofficial one and Esri's forbid bulk downloads.
+    // servers, Google's unofficial one, Esri's and the National Library of
+    // Scotland's forbid bulk downloads.
     QFile file(QStringLiteral(TS_REPO_DATA_DIR "/xyz-catalogue.json"));
     QVERIFY(file.open(QIODevice::ReadOnly));
     const QByteArray json = file.readAll();
@@ -381,6 +382,16 @@ private slots:
         ts::bulkDownloadPolicy(
             QUrl(QStringLiteral("https://server.arcgisonline.com/")), services),
         ts::BulkDownloadPolicy::Forbidden);
+    // The National Library of Scotland's maps: free to look at, not to
+    // download.
+    QCOMPARE(ts::bulkDownloadPolicy(
+                 QUrl(QStringLiteral(
+                     "https://mapseries-tilesets.s3.amazonaws.com/")),
+                 services),
+             ts::BulkDownloadPolicy::Forbidden);
+    QCOMPARE(ts::bulkDownloadPolicy(QUrl(QStringLiteral("https://geo.nls.uk/")),
+                                    services),
+             ts::BulkDownloadPolicy::Forbidden);
 
     // Not a catalogue, another kind, a newer version; unusable entries are
     // skipped.

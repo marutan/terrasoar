@@ -9,6 +9,16 @@ All notable changes to Terra Soar. The format follows
 
 ### Added
 
+- Escape while dragging a KML point or ground overlay handle cancels the
+  drag, leaving everything where it was.
+
+- More services in the catalogues. XYZ: the National Library of
+  Scotland's historical maps, three of the world (1790, 1881 and 1920)
+  and twenty of Britain and Ireland (Ordnance Survey and Bartholomew
+  maps from 1789 to 1975, post-war air photographs, the Geological
+  Survey's one-inch maps) and Ordnance Survey open data. WMTS: the World
+  Navigation Charts (through Esri) and the British Geological Survey's
+  1:50,000 geology of Great Britain.
 - A ground overlay's picture can be in another projection: KML → Add
   Ground Overlay… asks which (Web Mercator, as web maps and their
   screenshots are, by default; longitude and latitude; or any EPSG code,
@@ -33,6 +43,13 @@ All notable changes to Terra Soar. The format follows
 - Satellite, ship and aircraft layers have a text size in their
   Properties, beside the marker size, for the names and labels drawn by
   their markers (50 % to 400 % of the program's normal text).
+
+### Changed
+
+- Shift and Ctrl while dragging a KML ground overlay's handles need no
+  longer be held: pressed at any time during the drag, resizing about the
+  middle (Shift) or turning (Ctrl) lasts until the mouse button is let
+  go, so letting go of the key first no longer switches back.
 
 ### Fixed
 

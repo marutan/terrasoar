@@ -470,8 +470,13 @@ longitude and latitude), and its corners and sides are dragged in that
 turned frame: the opposite corner or side stays where it is on the
 ground, the rotation is kept, and the box is set again from the new
 centre and size. `GlobeView::handleDragged()` and `handleMoved()` carry
-the keys held (sent again as Shift or Ctrl goes down or up mid-drag, so
-the preview follows at once), which the window turns into a
+the keys held (sent again as Shift or Ctrl goes down mid-drag, so the
+preview follows at once). Shift and Ctrl are latched: held at the press
+or pressed at any time in the drag, they count as held until the button
+is let go, so letting go of the key first doesn't undo the choice.
+Escape mid-drag puts the handles back where they were, emits
+`handleDragCancelled()` (the window drops the preview) and changes
+nothing. The window turns the keys into a
 `KmlHandleDrag` for `kmlMoveVertex()`. With Shift (`FromCentre`) a corner
 or side resizes about the centre: a box's opposite corner or side mirrors
 the pointer in the turned frame, a quad's moves by the opposite offset, so

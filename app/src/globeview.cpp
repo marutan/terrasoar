@@ -938,6 +938,13 @@ void GlobeView::mousePressEvent(QMouseEvent* event)
       m_drawing == RegionDrawing::None ? handleAt(position) : -1;
   if (handle >= 0 && event->button() == Qt::LeftButton) {
     m_dragHandle = handle;
+    m_dragModifiers = Qt::NoModifier;
+    latchDragModifiers(event->modifiers());
+    m_dragStart.clear();
+    m_dragStart.reserve(m_editHandles.size());
+    for (const EditHandleDraw& at : m_editHandles) {
+      m_dragStart.push_back(at.at);
+    }
     event->accept();
     return;
   }
@@ -991,7 +998,8 @@ void GlobeView::mouseMoveEvent(QMouseEvent* event)
     if (point) {
       m_editHandles[static_cast<std::size_t>(m_dragHandle)].at = *point;
       update();
-      emit handleDragged(m_dragHandle, *point, event->modifiers());
+      emit handleDragged(m_dragHandle, *point,
+                         latchDragModifiers(event->modifiers()));
     }
     event->accept();
     return;
@@ -1022,7 +1030,7 @@ void GlobeView::mouseReleaseEvent(QMouseEvent* event)
     const int32_t handle = m_dragHandle;
     m_dragHandle = -1;
     emit handleMoved(handle, m_editHandles[static_cast<std::size_t>(handle)].at,
-                     event->modifiers());
+                     latchDragModifiers(event->modifiers()));
     event->accept();
     return;
   }
@@ -1200,6 +1208,11 @@ void GlobeView::keyPressEvent(QKeyEvent* event)
 {
   if (handleDragModifierChanged(event, true)) {
     // Shift or Ctrl pressed mid-drag: the preview follows at once.
+    event->accept();
+    return;
+  }
+  if (m_dragHandle >= 0 && event->key() == Qt::Key_Escape) {
+    cancelHandleDrag();
     event->accept();
     return;
   }
@@ -1525,13 +1538,34 @@ bool GlobeView::handleDragModifierChanged(const QKeyEvent* event, bool down)
   } else {
     return false;
   }
+  if (!down || m_dragModifiers.testFlag(changed)) {
+    return true; // latched: letting go changes nothing
+  }
   // The key's own modifier isn't always in its event yet (X11).
-  Qt::KeyboardModifiers modifiers = event->modifiers();
-  modifiers.setFlag(changed, down);
   emit handleDragged(m_dragHandle,
                      m_editHandles[static_cast<std::size_t>(m_dragHandle)].at,
-                     modifiers);
+                     latchDragModifiers(event->modifiers() | changed));
   return true;
+}
+
+Qt::KeyboardModifiers GlobeView::latchDragModifiers(Qt::KeyboardModifiers held)
+{
+  m_dragModifiers |= held & (Qt::ShiftModifier | Qt::ControlModifier);
+  return m_dragModifiers;
+}
+
+void GlobeView::cancelHandleDrag()
+{
+  const int32_t handle = m_dragHandle;
+  m_dragHandle = -1;
+  if (m_dragStart.size() == m_editHandles.size()) {
+    for (std::size_t i = 0; i < m_dragStart.size(); ++i) {
+      m_editHandles[i].at = m_dragStart[i];
+    }
+  }
+  m_dragStart.clear();
+  update();
+  emit handleDragCancelled(handle);
 }
 
 void GlobeView::moveEditHandles(const std::vector<LonLat>& positions)

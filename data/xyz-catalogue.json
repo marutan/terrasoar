@@ -141,6 +141,236 @@
             "attribution": "Sources: Esri, HERE, Garmin, Intermap, increment P Corp., GEBCO, USGS, FAO, NPS, NRCAN, GeoBase, IGN, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), © OpenStreetMap contributors, and the GIS User Community",
             "terms": "https://goto.arcgisonline.com/maps/World_Topo_Map",
             "allowBulkDownload": false
+        },
+        {
+            "title": "World Map - 1790 - Arrowsmith",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/mapdata3/100611144/{z}/{x}/{y}.png",
+            "minZoom": 0,
+            "maxZoom": 8,
+            "description": "Aaron Arrowsmith's map of the world of 1790, on Mercator's projection. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "World Map - 1881 - Bartholomew",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/bartholomew-world/{z}/{x}/{y}.png",
+            "minZoom": 0,
+            "maxZoom": 7,
+            "description": "John Bartholomew's map of the world of 1881. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "World Map - 1920 - Times Survey Atlas",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/tsa/layer_00/{z}/{x}/{y}.png",
+            "minZoom": 0,
+            "maxZoom": 5,
+            "description": "The world from the Times Survey Atlas of the World, 1920. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - OS Open Data",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/opendata/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 17,
+            "description": "A modern map of Great Britain from Ordnance Survey's open data, as the Library serves it. Only Great Britain has tiles; elsewhere the map is empty. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Contains OS data © Crown copyright and database right. Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - Air Photos 1:1,250, 1944-1950",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/air-photos-1250/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 19,
+            "description": "The RAF's post-war air photographs of English towns and cities, at 1:1,250. Only places that were photographed have tiles. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - Air Photos 1:10,560, 1944-1950",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/air-photos-10560/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 16,
+            "description": "The RAF's post-war air photographs of England, at 1:10,560 (six inches to the mile). Only places that were photographed have tiles. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - Bartholomew Half Inch, 1897-1907",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/bartholomew_great_britain/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 15,
+            "description": "Bartholomew's coloured half-inch to the mile maps of Great Britain, 1897–1907, with relief in layer colours. Only Great Britain has tiles; elsewhere the map is empty. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - Bartholomew Half-Inch, 1940-1947",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/bartholomew/great_britain_1940s/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 14,
+            "description": "Bartholomew's half-inch to the mile maps of Great Britain, 1940–1947. Only Great Britain has tiles; elsewhere the map is empty. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - OS Quarter Inch, 1st Ed, Hills, 1899-1906",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/os/quarter-inch-first-hills/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 12,
+            "description": "Ordnance Survey's first quarter-inch to the mile maps, 1899–1906, with hills. Only Great Britain has tiles; elsewhere the map is empty. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - OS Quarter Inch, 1st Ed, Outline, 1899-1906",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/os/quarter-inch-first-outline/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 12,
+            "description": "Ordnance Survey's first quarter-inch to the mile maps, 1899–1906, in outline, without hills. Only Great Britain has tiles; elsewhere the map is empty. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - England - OS Quarter Inch, 3rd Ed, 1919-1923",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/os/quarter-inch-third-colour-eng/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 12,
+            "description": "Ordnance Survey's third edition quarter-inch to the mile maps of England and Wales, in colour, 1919–1923. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - Scotland - OS Quarter Inch, 3rd Ed, 1919-1923",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/quarter/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 12,
+            "description": "Ordnance Survey's third edition quarter-inch to the mile maps of Scotland, 1919–1923. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - Scotland - OS Quarter Inch, Civil Air, 1929-1934",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/os/quarter-inch-third-civil-air/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 12,
+            "description": "Ordnance Survey's quarter-inch to the mile Civil Air Edition of Scotland, 1929–1934, for pilots of the time. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - Scotland - OS Quarter Inch, 4th Ed, 1934-1937",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/os/quarter-inch-fourth/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 12,
+            "description": "Ordnance Survey's fourth edition quarter-inch to the mile maps of Scotland, 1934–1937. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - OS Half-Inch (Outline), 1930-1942",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/os/half-inch-outline/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 13,
+            "description": "Ordnance Survey's half-inch to the mile maps of Great Britain in outline, 1930–1942. Only Great Britain has tiles; elsewhere the map is empty. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - Ireland - OS One Inch 1st / Old Series, 1789-1878",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/os/ireland_1inch_1st_hills/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 16,
+            "description": "Ordnance Survey's first one-inch to the mile maps of Ireland, with hills, 1789–1878. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - Geology One Inch, 1860s-1940s",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/geological/oneincheng/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 16,
+            "description": "The Geological Survey's one-inch to the mile geological maps of England and Wales, 1860s–1940s. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - OS One Inch, 1895-1900 Outline",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/1inch_2nd_ed/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 16,
+            "description": "Ordnance Survey's second edition one-inch to the mile maps of Great Britain in outline, 1895–1900. Only Great Britain has tiles; elsewhere the map is empty. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - OS One Inch, 1919-1930",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/os/popular-outline-england/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 15,
+            "description": "Ordnance Survey's one-inch to the mile Popular Edition of England and Wales in outline, 1919–1930. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - OS Six Inch, 1888-1915",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/os/6inchsecond/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 17,
+            "description": "Ordnance Survey's six-inch to the mile (1:10,560) maps of Great Britain, second and later editions, 1888–1915. Only Great Britain has tiles; elsewhere the map is empty. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - England OS 1:10,000/1:10,500, 1949-1975",
+            "template": "https://geo.nls.uk/mapdata3/os/britain10knationalgrid-SC-TV/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 16,
+            "description": "Ordnance Survey's 1:10,560 and 1:10,000 National Grid maps of England, 1949–1975. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - OS 1:25,000 (Outline), 1945-1965",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/os/25000_outline/{z}/{x}/{y}.png",
+            "minZoom": 1,
+            "maxZoom": 16,
+            "description": "Ordnance Survey's 1:25,000 maps of Great Britain in outline, 1945–1965. Only Great Britain has tiles; elsewhere the map is empty. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
+        },
+        {
+            "title": "UK - NLS - OS 1:1m to 1:63K, 1920s-1940s",
+            "template": "https://mapseries-tilesets.s3.amazonaws.com/api/nls/{z}/{x}/{y}.jpg",
+            "minZoom": 1,
+            "maxZoom": 14,
+            "description": "Ordnance Survey maps of Great Britain from the 1920s to the 1940s, from 1:1,000,000 when zoomed out to one inch to the mile (1:63,360) when zoomed in. Only Great Britain has tiles; elsewhere the map is empty. From the National Library of Scotland: free for personal, non-commercial use with credit to the Library; commercial use is charged (see the terms). Browse only: no offline regions.",
+            "attribution": "Map courtesy of the National Library of Scotland",
+            "terms": "https://maps.nls.uk/guides/georeferencing/",
+            "allowBulkDownload": false
         }
     ]
 }
