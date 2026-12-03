@@ -215,8 +215,7 @@ struct HeightAndSea {
  * The height and sea level at @p point in @p tile, if it holds the point
  * (one on its edge, rounded a hair outside, is on it).
  */
-std::optional<HeightAndSea> sampleOnTile(const HeightTile& tile,
-                                         const GeoPoint& point)
+std::optional<HeightAndSea> sampleOnTile(const HeightTile& tile, GeoPoint point)
 {
   const GeoRect bounds = tile.key.bounds();
   const double lat = std::clamp(point.latDeg, bounds.southDeg, bounds.northDeg);
@@ -239,8 +238,7 @@ std::optional<HeightAndSea> sampleOnTile(const HeightTile& tile,
 
 /** The sample at @p point from the first of @p sources that holds it. */
 std::optional<HeightAndSea>
-firstSample(const std::vector<const HeightTile*>& sources,
-            const GeoPoint& point)
+firstSample(const std::vector<const HeightTile*>& sources, GeoPoint point)
 {
   for (const HeightTile* source : sources) {
     if (source == nullptr) {
