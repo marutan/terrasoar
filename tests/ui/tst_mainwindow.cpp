@@ -752,6 +752,42 @@ private:
     }
   }
 
+  /**
+   * The second half of kmlSaving(): a profile line and a region as KML,
+   * saved into @p out (a function of its own to keep each one's stack
+   * under MSVC /analyze's limit).
+   */
+  void kmlSavingShapes(ts::MainWindow& window, const QTemporaryDir& out)
+  {
+    // A profile line and a region.
+    ts::ElevationProfile profile;
+    for (int32_t i = 0; i < 3; ++i) {
+      ts::ProfilePoint point;
+      point.position = ts::GeoPoint{51.0 + i, 179.0 + i};
+      profile.points.push_back(point);
+    }
+    const ts::KmlDocument line = ts::ElevationProfileDialog::toKml(profile);
+    const ts::KmlGeometry path3 =
+        line.root.children.front().geometry.value_or(ts::KmlGeometry{});
+    QCOMPARE(path3.coordinates.size(), std::size_t{3});
+    QCOMPARE(path3.coordinates.back().lonDeg, -179.0);
+    QVERIFY(path3.tessellate);
+    ts::OfflineRegion region;
+    region.name = QStringLiteral("Wales");
+    region.geometry = ts::RegionGeometry::rectangle(-5.0, 51.0, -3.0, 53.0);
+    const ts::KmlDocument area = ts::OfflineRegionsDialog::regionKml(region);
+    QCOMPARE(area.root.name, QStringLiteral("Wales"));
+    const ts::KmlGeometry polygon =
+        area.root.children.front().geometry.value_or(ts::KmlGeometry{});
+    QCOMPARE(polygon.kind, ts::KmlGeometry::Kind::Polygon);
+    QCOMPARE(polygon.coordinates.size(), std::size_t{5});
+    QCOMPARE(polygon.coordinates.front(), polygon.coordinates.back());
+    // Saved without a word when nothing is missing.
+    const QString regionPath = out.filePath(QStringLiteral("wales.kml"));
+    QVERIFY(ts::saveKmlTo(&window, area, regionPath, QStringLiteral("test")));
+    QVERIFY(QFileInfo::exists(regionPath));
+  }
+
   // NOLINTNEXTLINE(readability-redundant-access-specifiers): Qt's slots marker
 private slots:
   void initTestCase()
@@ -4155,33 +4191,7 @@ private slots:
     QMenu* menu = dock->contextMenu(model->index(0, 0, document));
     QVERIFY(menu != nullptr && menu->findChild<QAction*>(
                                    QStringLiteral("saveKmlAction")) != nullptr);
-    // A profile line and a region.
-    ts::ElevationProfile profile;
-    for (int32_t i = 0; i < 3; ++i) {
-      ts::ProfilePoint point;
-      point.position = ts::GeoPoint{51.0 + i, 179.0 + i};
-      profile.points.push_back(point);
-    }
-    const ts::KmlDocument line = ts::ElevationProfileDialog::toKml(profile);
-    const ts::KmlGeometry path3 =
-        line.root.children.front().geometry.value_or(ts::KmlGeometry{});
-    QCOMPARE(path3.coordinates.size(), std::size_t{3});
-    QCOMPARE(path3.coordinates.back().lonDeg, -179.0);
-    QVERIFY(path3.tessellate);
-    ts::OfflineRegion region;
-    region.name = QStringLiteral("Wales");
-    region.geometry = ts::RegionGeometry::rectangle(-5.0, 51.0, -3.0, 53.0);
-    const ts::KmlDocument area = ts::OfflineRegionsDialog::regionKml(region);
-    QCOMPARE(area.root.name, QStringLiteral("Wales"));
-    const ts::KmlGeometry polygon =
-        area.root.children.front().geometry.value_or(ts::KmlGeometry{});
-    QCOMPARE(polygon.kind, ts::KmlGeometry::Kind::Polygon);
-    QCOMPARE(polygon.coordinates.size(), std::size_t{5});
-    QCOMPARE(polygon.coordinates.front(), polygon.coordinates.back());
-    // Saved without a word when nothing is missing.
-    const QString regionPath = out.filePath(QStringLiteral("wales.kml"));
-    QVERIFY(ts::saveKmlTo(&window, area, regionPath, QStringLiteral("test")));
-    QVERIFY(QFileInfo::exists(regionPath));
+    kmlSavingShapes(window, out);
   }
 
   void kmlLargeFile()

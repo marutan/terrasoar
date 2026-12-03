@@ -79,6 +79,21 @@
     <category>Geography</category>
   </categories>
   <releases>
+    <release version="0.0.8" date="2026-12-03">
+      <description>
+        <p>A Day and Night layer darkens the night side of the Earth; File →
+        Save Image… saves the view as a picture; Space and C move the view
+        straight up and down; KML ground overlays can use pictures in other
+        projections such as Web Mercator, saved so other programs place
+        them the same; and the map catalogues gain the National Library of
+        Scotland's historical maps, the World Navigation Charts and the
+        British Geological Survey's geology. Shift and Ctrl now last for the
+        whole of an overlay handle drag, and Escape cancels a drag. Fixed:
+        tiles flicking to coarser images when moving back, aircraft wings
+        tilting in 3D, ragged labels, and missing ground on a tilted map
+        with terrain.</p>
+      </description>
+    </release>
     <release version="0.0.7" date="2026-11-30">
       <description>
         <p>KML ground overlays can be resized one side at a time, about

@@ -7,11 +7,12 @@ All notable changes to Terra Soar. The format follows
 
 ## [Unreleased]
 
+## [0.0.8] – 2026-12-03
+
 ### Added
 
 - Escape while dragging a KML point or ground overlay handle cancels the
   drag, leaving everything where it was.
-
 - More services in the catalogues. XYZ: the National Library of
   Scotland's historical maps, three of the world (1790, 1881 and 1920)
   and twenty of Britain and Ireland (Ordnance Survey and Bartholomew
@@ -26,7 +27,6 @@ All notable changes to Terra Soar. The format follows
   between its corners, so large pictures line up all the way across.
   Saving bakes a copy in longitude and latitude, so other programs draw it
   in the same place.
-
 - File → Save Image… saves the globe or map as it is shown now (with its
   labels, scale bar and credits, without the navigation controls) to a PNG
   file at the screen's full resolution.
@@ -57,7 +57,6 @@ All notable changes to Terra Soar. The format follows
   coarser image for a moment where the detail steps down a level: the
   finer tiles stay until the coarser tile's own image is here, and that
   image is fetched even while the camera is moving.
-
 - In the 3D view an aircraft's wings now stay level as the view turns
   around it; they no longer tilt towards the viewer when it is seen from
   low down at the side.
@@ -520,7 +519,8 @@ The first public build: everything below is new.
   and the third-party notices.
 - English text throughout, ready for translation (Qt Linguist).
 
-[Unreleased]: https://github.com/marutan/terrasoar/compare/v0.0.7...HEAD
+[Unreleased]: https://github.com/marutan/terrasoar/compare/v0.0.8...HEAD
+[0.0.8]: https://github.com/marutan/terrasoar/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/marutan/terrasoar/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/marutan/terrasoar/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/marutan/terrasoar/compare/v0.0.4...v0.0.5
