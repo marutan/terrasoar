@@ -633,6 +633,45 @@ private:
   QTemporaryDir m_basePack;
 
   /**
+   * The overlay of kmlEditing() (entry "overlay" under @p root, the
+   * rectangle @p box reads) keeps the opacity it was given in the tree
+   * when moved, turned or undone: its entry is made again from the
+   * document each time.
+   */
+  void overlayKeepsOpacity(ts::MainWindow& window, ts::GlobeView* view,
+                           ts::LayerTreeModel* model, const QModelIndex& root,
+                           const std::function<ts::KmlLatLonBox()>& box)
+  {
+    const std::function<QModelIndex()> entry = [model, root]() {
+      for (int32_t i = 0; i < model->rowCount(root); ++i) {
+        const QModelIndex child = model->index(i, 0, root);
+        if (model->data(child).toString() == QLatin1String("overlay")) {
+          return child;
+        }
+      }
+      return QModelIndex();
+    };
+    const std::function<double()> opacity = [model, &entry]() {
+      return model->data(entry(), ts::LayerTreeModel::OpacityRole).toDouble();
+    };
+    if (!entry().isValid()) {
+      QFAIL("no overlay entry");
+    }
+    model->setData(entry(), 0.4, ts::LayerTreeModel::OpacityRole);
+    view->dragHandle(4, ts::LonLat{26.0, 3.5});
+    QCOMPARE(box().west, 21.0);
+    QCOMPARE(opacity(), 0.4);
+    view->dragHandle(2, ts::LonLat{26.0, 9.0}, Qt::ControlModifier);
+    QVERIFY(box().rotationDeg != 0.0);
+    QCOMPARE(opacity(), 0.4);
+    QVERIFY(window.undoKml());
+    QVERIFY(window.undoKml());
+    QCOMPARE(box().west, 20.0);
+    QCOMPARE(opacity(), 0.4);
+    model->setData(entry(), 1.0, ts::LayerTreeModel::OpacityRole);
+  }
+
+  /**
    * The overlay handle drags of kmlEditing(): the sides' Ts, Shift (about
    * the centre) and Ctrl (turning), as signals and as mouse and keys; the
    * overlay is the 20–30° E, 0–5° N rectangle @p box reads.
@@ -4698,37 +4737,9 @@ private slots:
       QCOMPARE(box().north, 6.0);
       QVERIFY(window.undoKml());
       QCOMPARE(box().west, 20.0);
-      {
-        // Moved, turned, or undone, it keeps the opacity it was given in
-        // the tree (its entry is made again from the document each time).
-        const std::function<QModelIndex()> entry = [model, root]() {
-          for (int32_t i = 0; i < model->rowCount(root); ++i) {
-            const QModelIndex child = model->index(i, 0, root);
-            if (model->data(child).toString() == QLatin1String("overlay")) {
-              return child;
-            }
-          }
-          return QModelIndex();
-        };
-        const std::function<double()> opacity = [model, &entry]() {
-          return model->data(entry(), ts::LayerTreeModel::OpacityRole)
-              .toDouble();
-        };
-        if (!entry().isValid()) {
-          QFAIL("no overlay entry");
-        }
-        model->setData(entry(), 0.4, ts::LayerTreeModel::OpacityRole);
-        view->dragHandle(4, ts::LonLat{26.0, 3.5});
-        QCOMPARE(box().west, 21.0);
-        QCOMPARE(opacity(), 0.4);
-        view->dragHandle(2, ts::LonLat{26.0, 9.0}, Qt::ControlModifier);
-        QVERIFY(box().rotationDeg != 0.0);
-        QCOMPARE(opacity(), 0.4);
-        QVERIFY(window.undoKml());
-        QVERIFY(window.undoKml());
-        QCOMPARE(box().west, 20.0);
-        QCOMPARE(opacity(), 0.4);
-        model->setData(entry(), 1.0, ts::LayerTreeModel::OpacityRole);
+      overlayKeepsOpacity(window, view, model, root, box);
+      if (QTest::currentTestFailed()) {
+        return;
       }
       overlayHandleDrags(window, view, document, box);
       if (QTest::currentTestFailed()) {
