@@ -1397,6 +1397,89 @@ private slots:
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
   }
 
+  void morphDrawsEachPlaceOnce_data()
+  {
+    QTest::addColumn<bool>("vectors");
+    QTest::newRow("imagery") << false;
+    QTest::newRow("vectors") << true;
+  }
+
+  void morphDrawsEachPlaceOnce()
+  {
+    // Nearly unrolled, centred on 10° E: the map fills ±180° about the
+    // centre, so along the equator the sheet reaches as far left as
+    // right. Tiles and vector pieces that straddle the edge at 170° W
+    // are drawn in two copies; each copy may draw only its own side of
+    // the edge, or the far one sticks out beside the map as a ghost.
+    TS_TEST_REQUIRE_GL(*m_gl);
+    QFETCH(bool, vectors);
+    const QTemporaryDir dir;
+    const QString path = QDir(dir.path()).filePath(QStringLiteral("v.gpkg"));
+    ts::FeatureTableSpec table;
+    table.name = QStringLiteral("band");
+    table.storageLevel = 0; // two pieces, each half the world
+    {
+      ts::GeoPackageFeatureWriter writer(path);
+      QVERIFY(
+          writer.addTable(table) &&
+          writer.putFeature(
+              table.name, ts::TileKey{0, 0, 0},
+              polygonWkb({{-180, -30, 0, -30, 0, 30, -180, 30}})) &&
+          writer.putFeature(table.name, ts::TileKey{0, 1, 0},
+                            polygonWkb({{0, -30, 180, -30, 180, 30, 0, 30}})) &&
+          writer.finish());
+    }
+    ts::VectorLayerDraw band;
+    band.provider = std::make_shared<ts::GeoPackageFeatureProvider>(path);
+    band.style.fill = QColor(40, 220, 60);
+
+    ts::Camera camera;
+    camera.setViewportSize(imageWidthPx, imageHeightPx);
+    camera.setMapProjection(ts::projectionById(QStringLiteral("mercator")));
+    camera.setPose(ts::CameraPose{0.0, 10.0, 6.0e7, 0.0, 0.0});
+    camera.setMorph(0.9);
+
+    m_gl->makeCurrent();
+    if (vectors) {
+      m_renderer->setVectorLayers({band});
+    } else {
+      m_renderer->setImageryProvider(
+          std::make_shared<ts::SolidColorImageryProvider>(QColor(220, 30, 30)));
+    }
+    const QImage image = renderSettled(camera);
+    m_gl->makeCurrent();
+    m_renderer->setVectorLayers({});
+    m_renderer->setImageryProvider(nullptr);
+    if (image.isNull()) {
+      QFAIL("the view never settled");
+    }
+
+    // The coloured span along the equator (the middle row).
+    const std::function<bool(QRgb)> coloured = [vectors](QRgb p) {
+      return vectors ? qGreen(p) > 150 && qRed(p) < 100
+                     : qRed(p) > 150 && qGreen(p) < 100;
+    };
+    const int32_t row = imageHeightPx / 2;
+    int32_t left = -1;
+    int32_t right = -1;
+    for (int32_t x = 0; x < imageWidthPx; ++x) {
+      if (coloured(image.pixel(x, row))) {
+        left = left < 0 ? x : left;
+        right = x;
+      }
+    }
+    if (left < 0) {
+      QFAIL("nothing drawn along the equator");
+    }
+    qInfo("coloured from x = %d to %d", left, right);
+    // Inside the image, so both ends are measured.
+    QVERIFY2(left > 0 && right < imageWidthPx - 1,
+             "the sheet runs off the image: a copy drawn beside the map");
+    const double middle = 0.5 * (imageWidthPx - 1);
+    QVERIFY2(std::abs((right - middle) - (middle - left)) <= 2.0,
+             "the sheet reaches further on one side: a copy drawn twice");
+  }
+
   void centreStaysFixedThroughTheMorph()
   {
     // A marker at the centre of the view, and one a little way off, drawn
@@ -3147,6 +3230,95 @@ private slots:
       }
     }
     QCOMPARE(mismatches, 0);
+  }
+
+  void zoomingOutOverTerrainLeavesNoGaps()
+  {
+    // Zooming out fast over terrain, looking towards the horizon, with
+    // heights that take a while to load (as from the web): tiles coming
+    // into view, and tiles drawn in place of their children, have no
+    // heights of their own yet. Built flat on the ellipsoid, or from an
+    // ancestor's coarse ones, they sat below their neighbours and the
+    // background showed through the gaps for a frame or more. Counted
+    // here: pixels of background in a frame below the horizon that the
+    // frames before and after cover.
+    TS_TEST_REQUIRE_GL(*m_gl);
+    class SlowSine : public SineElevation
+    {
+    public:
+      std::optional<ts::HeightTile>
+      loadHeights(ts::TileKey key, const std::atomic<bool>& cancelled) override
+      {
+        QThread::msleep(150);
+        return SineElevation::loadHeights(key, cancelled);
+      }
+    };
+    m_gl->makeCurrent();
+    ts::GlobeRenderer renderer(m_gl->device());
+    QString error;
+    QVERIFY2(renderer.initialise(&error), qPrintable(error));
+    renderer.setImageryProvider(std::make_shared<ts::SolidColorImageryProvider>(
+        QColor(200, 200, 200), 256));
+    renderer.setElevationProvider(std::make_shared<SlowSine>());
+    renderer.setTerrain(true, 1.0);
+    ts::CameraPose pose{45.0, 10.0, 3.0e4, 30.0, 75.0};
+    const std::function<QImage()> frame = [&]() {
+      ts::Camera camera;
+      camera.setViewportSize(imageWidthPx, imageHeightPx);
+      camera.setSurfaceHeight([&renderer](double lat, double lon) {
+        return renderer.terrainHeightM(lat, lon);
+      });
+      camera.setPose(pose);
+      ts::PassDesc pass;
+      pass.target = m_target.get();
+      pass.viewportPx = QRect(0, 0, imageWidthPx, imageHeightPx);
+      m_gl->makeCurrent();
+      renderer.render(camera, pass, 1.0);
+      return m_gl->device().readPixels(*m_target);
+    };
+    const bool settled = QTest::qWaitFor(
+        [&]() {
+          frame();
+          return !renderer.isBusy();
+        },
+        60000);
+    QVERIFY(settled);
+    // 15 % further each frame, for 60 frames (30 km to 13 000 km).
+    std::vector<QImage> frames;
+    for (int32_t i = 0; i < 61; ++i) {
+      frames.push_back(frame());
+      pose.rangeM *= 1.15;
+      QTest::qWait(16);
+    }
+    const std::array<float, 3> background = ts::GlobeStyle().backgroundRgb;
+    const std::function<bool(QRgb)> isBackground = [&background](QRgb p) {
+      return std::abs(qRed(p) - qRound(background[0] * 255.0F)) <= 3 &&
+             std::abs(qGreen(p) - qRound(background[1] * 255.0F)) <= 3 &&
+             std::abs(qBlue(p) - qRound(background[2] * 255.0F)) <= 3;
+    };
+    int32_t gaps = 0;
+    int32_t worstFrame = -1;
+    int32_t worst = 0;
+    for (std::size_t i = 1; i + 1 < frames.size(); ++i) {
+      int32_t here = 0;
+      for (int32_t y = 0; y < imageHeightPx; ++y) {
+        for (int32_t x = 0; x < imageWidthPx; ++x) {
+          if (isBackground(frames[i].pixel(x, y)) &&
+              !isBackground(frames[i - 1].pixel(x, y)) &&
+              !isBackground(frames[i + 1].pixel(x, y))) {
+            ++here;
+          }
+        }
+      }
+      gaps += here;
+      if (here > worst) {
+        worst = here;
+        worstFrame = static_cast<int32_t>(i);
+      }
+    }
+    qInfo("%d gap pixels; most %d in frame %d", gaps, worst, worstFrame);
+    QCOMPARE(m_gl->device().takeErrors(), QString());
+    QVERIFY2(gaps <= 20, "the background showed through the terrain");
   }
 
   void detailHoldsUnderGpuPressure()

@@ -27,6 +27,7 @@
 
 #include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "ts/geo/geodetic.h"
@@ -171,6 +172,17 @@ struct MapFrame {
    */
   std::vector<double> copyShiftsM(double westDeg, double eastDeg,
                                   bool wholeWorld) const;
+
+  /**
+   * Returns the meridians {west, east} of the part of what lies between
+   * @p westDeg and @p eastDeg that its copy shifted by @p shiftM (one of
+   * copyShiftsM()) puts within half a world of the centre. Each place is
+   * then drawn once: while the globe unrolls, the copy across the edge
+   * would otherwise carry the whole piece out beside the map. Unchanged
+   * on a map that does not repeat.
+   */
+  std::pair<double, double> copyLonRangeDeg(double westDeg, double eastDeg,
+                                            double shiftM) const;
 };
 
 /**

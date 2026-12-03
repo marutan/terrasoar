@@ -351,6 +351,16 @@ private slots:
     for (std::size_t i = grid; i < raised.vertices.size(); ++i) {
       QCOMPARE(raised.vertices[i].terrain[2], 331.0F);
     }
+
+    // Each edge's lowest and highest drawn terrain (for the neighbours'
+    // skirts): north and south run along the ramp (0 to 330 m), west is
+    // under the sea (0), east at the top (330 m).
+    QCOMPARE(raised.edgeLowM, (std::array<float, 4>{0.0F, 330.0F, 0.0F, 0.0F}));
+    QCOMPARE(raised.edgeHighM,
+             (std::array<float, 4>{330.0F, 330.0F, 330.0F, 0.0F}));
+    // Without heights, on the ellipsoid: below any sea level.
+    QCOMPARE(flat.edgeLowM[0], ts::TileMesh::flatEdgeLowM);
+    QCOMPARE(flat.edgeHighM[0], 0.0F);
   }
 
   void selectionKeepsMountainsAboveTheHorizon()

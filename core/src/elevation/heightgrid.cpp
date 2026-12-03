@@ -49,6 +49,9 @@ double codeHeightM(std::int32_t code)
 }
 
 /** Index of sample (@p row, @p column) in a @p samples-wide grid. */
+/** How far outside a tile a sample may be rounded and still be on it. */
+constexpr double edgeSlackDeg = 1e-9;
+
 std::size_t indexOf(int32_t row, int32_t column, int32_t samples)
 {
   return static_cast<std::size_t>(row) * static_cast<std::size_t>(samples) +
@@ -200,6 +203,55 @@ std::optional<double> sampleGrid(const HeightTile& tile,
   return north * (1.0 - fy) + south * fy;
 }
 
+/** A height and the sea level there, metres above the ellipsoid. */
+struct HeightAndSea {
+  double heightM = 0.0;
+  double seaM = 0.0;
+  /** From an incomplete tile (HeightTile::incomplete). */
+  bool incomplete = false;
+};
+
+/**
+ * The height and sea level at @p point in @p tile, if it holds the point
+ * (one on its edge, rounded a hair outside, is on it).
+ */
+std::optional<HeightAndSea> sampleOnTile(const HeightTile& tile, GeoPoint point)
+{
+  const GeoRect bounds = tile.key.bounds();
+  const double lat = std::clamp(point.latDeg, bounds.southDeg, bounds.northDeg);
+  const double lon = std::clamp(point.lonDeg, bounds.westDeg, bounds.eastDeg);
+  if (std::abs(lat - point.latDeg) > edgeSlackDeg ||
+      std::abs(lon - point.lonDeg) > edgeSlackDeg) {
+    return std::nullopt;
+  }
+  const std::optional<double> height =
+      sampleGrid(tile, tile.heightsM, lat, lon);
+  if (!height) {
+    return std::nullopt;
+  }
+  const double sea =
+      tile.seaLevelM.empty()
+          ? 0.0
+          : sampleGrid(tile, tile.seaLevelM, lat, lon).value_or(0.0);
+  return HeightAndSea{*height, sea, tile.incomplete};
+}
+
+/** The sample at @p point from the first of @p sources that holds it. */
+std::optional<HeightAndSea>
+firstSample(const std::vector<const HeightTile*>& sources, GeoPoint point)
+{
+  for (const HeightTile* source : sources) {
+    if (source == nullptr) {
+      continue;
+    }
+    const std::optional<HeightAndSea> value = sampleOnTile(*source, point);
+    if (value) {
+      return value;
+    }
+  }
+  return std::nullopt;
+}
+
 } // namespace
 
 std::optional<double> sampleHeightM(const HeightTile& tile, double latDeg,
@@ -219,6 +271,42 @@ std::optional<double> sampleSeaLevelM(const HeightTile& tile, double latDeg,
     return inside ? std::optional<double>(0.0) : std::nullopt;
   }
   return sampleGrid(tile, tile.seaLevelM, latDeg, lonDeg);
+}
+
+std::optional<HeightTile>
+composeHeightTile(TileKey key, int32_t samples,
+                  const std::vector<const HeightTile*>& sources)
+{
+  HeightTile tile;
+  tile.key = key;
+  tile.samples = samples;
+  const std::size_t count =
+      static_cast<std::size_t>(samples) * static_cast<std::size_t>(samples);
+  tile.heightsM.resize(count);
+  const bool sea =
+      std::any_of(sources.begin(), sources.end(), [](const HeightTile* t) {
+        return t != nullptr && !t->seaLevelM.empty();
+      });
+  if (sea) {
+    tile.seaLevelM.resize(count);
+  }
+  for (int32_t row = 0; row < samples; ++row) {
+    for (int32_t column = 0; column < samples; ++column) {
+      const std::optional<HeightAndSea> value =
+          firstSample(sources, heightSamplePoint(key, samples, row, column));
+      if (!value) {
+        return std::nullopt;
+      }
+      const HeightAndSea sample = *value;
+      const std::size_t i = indexOf(row, column, samples);
+      tile.heightsM[i] = static_cast<float>(sample.heightM);
+      if (sea) {
+        tile.seaLevelM[i] = static_cast<float>(sample.seaM);
+      }
+      tile.incomplete = tile.incomplete || sample.incomplete;
+    }
+  }
+  return tile;
 }
 
 // Size, then row and column, as everywhere in a height grid.

@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <QBuffer>
@@ -446,6 +447,99 @@ private slots:
     const ts::GeoPoint corner = ts::heightSamplePoint(child, 9, 8, 0);
     QVERIFY(std::abs(static_cast<double>(resampled.heightsM[72]) -
                      fixtureHeight(corner.latDeg, corner.lonDeg)) < 1e-3);
+  }
+
+  void composingHeights()
+  {
+    // A tile's heights joined from its children's, each sample from the
+    // child that holds it (exactly, where the grids meet), and from an
+    // ancestor where a child is missing.
+    const ts::TileKey key{6, 70, 20};
+    // 5 × 5 samples of the fixture, offsetM higher; sea level 20 m.
+    const std::function<ts::HeightTile(ts::TileKey, double)> tileOf =
+        [](ts::TileKey k, double offsetM) {
+          ts::HeightTile tile;
+          tile.key = k;
+          tile.samples = 5;
+          tile.heightsM.reserve(25);
+          tile.seaLevelM.reserve(25);
+          for (int32_t row = 0; row < 5; ++row) {
+            for (int32_t column = 0; column < 5; ++column) {
+              const ts::GeoPoint point =
+                  ts::heightSamplePoint(k, 5, row, column);
+              tile.heightsM.push_back(static_cast<float>(
+                  fixtureHeight(point.latDeg, point.lonDeg) + offsetM));
+              tile.seaLevelM.push_back(20.0F);
+            }
+          }
+          return tile;
+        };
+    std::vector<ts::HeightTile> children;
+    children.reserve(4);
+    for (int32_t i = 0; i < 4; ++i) {
+      children.push_back(tileOf(key.child(i), 0.0));
+    }
+    children[2].incomplete = true;
+    std::vector<const ts::HeightTile*> sources;
+    sources.reserve(children.size());
+    for (const ts::HeightTile& child : children) {
+      sources.push_back(&child);
+    }
+    const std::optional<ts::HeightTile> joined =
+        ts::composeHeightTile(key, 5, sources);
+    if (!joined) {
+      QFAIL("the children cover the tile");
+    }
+    QCOMPARE(joined->key, key);
+    QCOMPARE(joined->samples, 5);
+    QVERIFY(joined->incomplete); // from the incomplete child
+    for (int32_t row = 0; row < 5; ++row) {
+      for (int32_t column = 0; column < 5; ++column) {
+        const ts::GeoPoint point = ts::heightSamplePoint(key, 5, row, column);
+        const std::size_t i = static_cast<std::size_t>(row) * 5 +
+                              static_cast<std::size_t>(column);
+        QVERIFY(std::abs(static_cast<double>(joined->heightsM[i]) -
+                         fixtureHeight(point.latDeg, point.lonDeg)) < 1e-3);
+        QCOMPARE(joined->seaLevelM[i], 20.0F);
+      }
+    }
+
+    // One child missing: its quarter from the ancestor (here 100 m off,
+    // to tell them apart); without an ancestor, nothing.
+    const ts::HeightTile ancestor = tileOf(key.parent(), 100.0);
+    // key.child(1) missing.
+    const std::vector<const ts::HeightTile*> some = {
+        children.data(), &children.at(2), &children.at(3), &ancestor};
+    const std::optional<ts::HeightTile> filled =
+        ts::composeHeightTile(key, 9, some);
+    if (!filled) {
+      QFAIL("the ancestor fills the missing child");
+    }
+    for (int32_t row = 0; row < 9; ++row) {
+      for (int32_t column = 0; column < 9; ++column) {
+        const ts::GeoPoint point = ts::heightSamplePoint(key, 9, row, column);
+        // Points on an edge the missing child shares with another come
+        // from that one.
+        bool fromChild = false;
+        for (const ts::HeightTile* child : some) {
+          const ts::GeoRect b = child->key.bounds();
+          fromChild = fromChild ||
+                      (child != &ancestor && point.latDeg >= b.southDeg &&
+                       point.latDeg <= b.northDeg &&
+                       point.lonDeg >= b.westDeg && point.lonDeg <= b.eastDeg);
+        }
+        const double expected = fixtureHeight(point.latDeg, point.lonDeg) +
+                                (fromChild ? 0.0 : 100.0);
+        QVERIFY(
+            std::abs(static_cast<double>(
+                         filled->heightsM[static_cast<std::size_t>(row) * 9 +
+                                          static_cast<std::size_t>(column)]) -
+                     expected) < 1e-3);
+      }
+    }
+    const std::vector<const ts::HeightTile*> uncovered = {
+        children.data(), &children.at(2), &children.at(3)};
+    QVERIFY(!ts::composeHeightTile(key, 9, uncovered));
   }
 
   void geoidModel()

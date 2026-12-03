@@ -84,6 +84,17 @@ HeightTile resampleHeightTile(const HeightTile& ancestor, TileKey key,
                               int32_t samples);
 
 /**
+ * Returns the heights of @p key as @p samples² samples, each taken from
+ * the first of @p sources (tiles over it or part of it: its children,
+ * then an ancestor) that holds the sample's point, interpolated
+ * bilinearly, sea level too. Incomplete if any source used is. Returns
+ * nothing if a sample is in none of them.
+ */
+std::optional<HeightTile>
+composeHeightTile(TileKey key, int32_t samples,
+                  const std::vector<const HeightTile*>& sources);
+
+/**
  * Returns the latitude and longitude of sample (@p row, @p column) of a
  * @p samples-wide grid over @p key (row 0 at the north edge).
  */

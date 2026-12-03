@@ -25,6 +25,8 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <optional>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -76,8 +78,12 @@ using Float4 = std::array<float, 4>;
 struct TileBlock {
   Float4 centreHigh{};
   Float4 centreLow{};
-  /** x: number of layers in this draw; y: 1 to start from the surface
-   *  colour (the base pass). */
+  /**
+   * x: number of layers in this draw; y: 1 to start from the surface
+   * colour (the base pass); z, w: the longitudes, west and east, of the
+   * part of the tile this copy of it draws, degrees from its centre (see
+   * DrawTile::copyLonDeg).
+   */
   Float4 layerInfo{};
   /** Per layer: uv scale (xy) and offset (zw) into its image. */
   std::array<Float4, layersPerDraw> uvTransform{};
@@ -111,9 +117,14 @@ struct TileBlock {
   std::array<Float4, layersPerDraw> mercatorR0{};
   /** The second half of them. */
   std::array<Float4, layersPerDraw> mercatorR1{};
+  /**
+   * x: how far the skirt hangs at least, terrain metres below each edge
+   * vertex (DrawTile::skirtDropM).
+   */
+  Float4 skirt{};
 };
 
-static_assert(sizeof(TileBlock) == 688, "std140 layout of Tile");
+static_assert(sizeof(TileBlock) == 704, "std140 layout of Tile");
 
 /** On the map a tile is drawn this much larger about its centre, so that
  *  rounding never leaves a crack between neighbours (their shared edge is
@@ -136,6 +147,7 @@ layout(std140) uniform Tile {
   vec4 mercatorInfo[8];
   vec4 mercatorR0[8];
   vec4 mercatorR1[8];
+  vec4 skirt;
 };
 )";
 
@@ -150,6 +162,7 @@ out vec3 vNormal;
 out vec3 vRelative;
 out vec2 vLonLatDeg;
 out vec2 vSlope;
+out vec2 vCopyClip;
 void main()
 {
   // Relative to the eye: centre (high/low) minus eye (high/low), plus the
@@ -159,15 +172,25 @@ void main()
   // The terrain raises the vertex along the ellipsoid's normal.
   vec3 up = normalize((centreHigh.xyz + offset)
                       * vec3(ellipsoid.z, ellipsoid.z, ellipsoid.w));
-  position += up * tsTerrainHeight(terrainIn);
+  // A skirt vertex hangs at least as far as the neighbours drawn next to
+  // the tile need (skirt.x).
+  vec3 t = terrainIn;
+  if (gl_VertexID >= TILE_GRID_VERTICES) {
+    t.z = max(t.z, skirt.x);
+  }
+  position += up * tsTerrainHeight(t);
   // The same vertex on the map, from its longitude and latitude.
   vec2 dLonLat = vec2(uv.x - 0.5, 0.5 - uv.y) * tileGeo.xy;
   vLonLatDeg = tileGeo.zw + degrees(dLonLat);
+  // Inside the part this copy of the tile draws where both are positive
+  // (see tsOutsideCopy()); linear in longitude, so exact between vertices.
+  float dLonDeg = degrees(dLonLat.x);
+  vCopyClip = vec2(dLonDeg - layerInfo.z, layerInfo.w - dLonDeg);
   if (morph.x > 0.0) {
     position = tsMorph(position,
                        dLonLat * MAP_OVERLAP + mapOrigin.wz,
                        mapOrigin, projR0, projR1, projR2, projR3);
-    position = tsMapRelief(position, terrainIn);
+    position = tsMapRelief(position, t);
   }
   vec4 clip = viewProjection * vec4(position, 1.0);
   vUv = uv;
@@ -176,6 +199,17 @@ void main()
   vNormal = tsTerrainNormal(up, slopeIn);
   vSlope = slopeIn;
   gl_Position = clip;
+}
+)";
+
+/** For the tile fragment shaders: tsOutsideCopy(), true for what the
+ *  other copy of a tile across the map's edge draws (TileBlock::
+ *  layerInfo zw, through the vertex shader). */
+const char* const tileCopyClipGlsl = R"(
+in vec2 vCopyClip;
+bool tsOutsideCopy()
+{
+  return min(vCopyClip.x, vCopyClip.y) < 0.0;
 }
 )";
 
@@ -225,8 +259,9 @@ vec4 layerColor(sampler2D image, vec4 transform, float alpha, vec4 info,
 
 void main()
 {
-  // Beyond the projection's own domain (on the map) nothing is drawn.
-  if (tsOffMap(vLonLatDeg)) {
+  // Beyond the projection's own domain (on the map) nothing is drawn, nor
+  // the part of the tile its other copy draws.
+  if (tsOffMap(vLonLatDeg) || tsOutsideCopy()) {
     discard;
   }
   int count = int(layerInfo.x);
@@ -285,7 +320,7 @@ in float vDepthW;
 out vec4 fragColor;
 void main()
 {
-  if (tsOffMap(vLonLatDeg)) {
+  if (tsOffMap(vLonLatDeg) || tsOutsideCopy()) {
     discard;
   }
   float widthPx = graticuleParams.x;
@@ -314,7 +349,7 @@ in float vDepthW;
 out vec4 fragColor;
 void main()
 {
-  if (tsOffMap(vLonLatDeg)) {
+  if (tsOffMap(vLonLatDeg) || tsOutsideCopy()) {
     discard;
   }
   vec2 r = radians(vLonLatDeg);
@@ -367,6 +402,9 @@ struct TileRenderer::GpuMesh {
   int32_t heightsLevel = -1;
   /** The heights it was built with (kept, to tell a replacement). */
   std::shared_ptr<const HeightTile> heights;
+  /** TileMesh::edgeLowM and edgeHighM. */
+  std::array<float, 4> edgeLowM{};
+  std::array<float, 4> edgeHighM{};
 };
 
 struct TileRenderer::GpuImage {
@@ -411,6 +449,19 @@ struct TileRenderer::DrawTile {
   Float4 projR2{};
   Float4 projR3{};
   Float4 tileGeo{};
+  /**
+   * On the map, the longitudes (west, east, degrees from the tile's
+   * centre) of the part this copy draws: a tile across the edge half a
+   * world from the centre is drawn twice, each copy on its own side of
+   * it (MapFrame::copyLonRangeDeg()). Everything otherwise.
+   */
+  std::array<float, 2> copyLonDeg{-1000.0F, 1000.0F};
+  /**
+   * With terrain, how far its skirt hangs at least (terrain metres below
+   * each edge vertex): down to the lowest edge of each neighbour drawn
+   * next to it (see sizeSkirts()).
+   */
+  float skirtDropM = 0.0F;
 };
 
 TileRenderer::TileRenderer(RenderDevice& device,
@@ -443,14 +494,19 @@ bool TileRenderer::initialise(QString* errorString)
 {
   ShaderDesc desc;
   desc.label = QStringLiteral("tile");
-  const QByteArray vertexSource = QByteArray("#define MAP_OVERLAP ") +
-                                  mapOverlapGlsl + "\n" + frameBlockGlsl +
-                                  globeBlockGlsl + tileBlockGlsl +
-                                  projectionGlsl() + morphGlsl + tileVertexGlsl;
+  const int32_t segments =
+      buildTileMesh(TileKey{0, 0, 0}, m_settings.loader.meshSegments, nullptr)
+          .segments;
+  const QByteArray vertexSource =
+      QByteArray("#define MAP_OVERLAP ") + mapOverlapGlsl +
+      "\n#define TILE_GRID_VERTICES " +
+      QByteArray::number((segments + 1) * (segments + 1)) + "\n" +
+      frameBlockGlsl + globeBlockGlsl + tileBlockGlsl + projectionGlsl() +
+      morphGlsl + tileVertexGlsl;
   desc.vertexSource = vertexSource;
   desc.fragmentSource = QByteArray(frameBlockGlsl) + globeBlockGlsl +
                         tileBlockGlsl + projectionGlsl() +
-                        projectionDomainGlsl() + offMapGlsl +
+                        projectionDomainGlsl() + offMapGlsl + tileCopyClipGlsl +
                         tileFragmentGlsl();
   desc.uniformBlocks = {{QByteArrayLiteral("Frame"), frameBinding},
                         {QByteArrayLiteral("Globe"), globeBinding},
@@ -466,7 +522,7 @@ bool TileRenderer::initialise(QString* errorString)
   graticule.fragmentSource = QByteArray(frameBlockGlsl) + graticuleBlockGlsl +
                              gridLinesGlsl + overlayDepthGlsl +
                              projectionDomainGlsl() + offMapGlsl +
-                             tileGraticuleFragmentGlsl;
+                             tileCopyClipGlsl + tileGraticuleFragmentGlsl;
   graticule.uniformBlocks = {
       {QByteArrayLiteral("Frame"), frameBinding},
       {QByteArrayLiteral("Globe"), globeBinding},
@@ -480,7 +536,7 @@ bool TileRenderer::initialise(QString* errorString)
   night.fragmentSource = QByteArray(frameBlockGlsl) + nightDefinesGlsl() +
                          nightBlockGlsl + overlayDepthGlsl +
                          projectionDomainGlsl() + offMapGlsl +
-                         tileNightFragmentGlsl;
+                         tileCopyClipGlsl + tileNightFragmentGlsl;
   night.uniformBlocks = {{QByteArrayLiteral("Frame"), frameBinding},
                          {QByteArrayLiteral("Globe"), globeBinding},
                          {QByteArrayLiteral("Tile"), tileBinding},
@@ -687,15 +743,181 @@ bool TileRenderer::terrainShown() const
 std::shared_ptr<const HeightTile> TileRenderer::heightsFor(TileKey key,
                                                            bool exact)
 {
-  for (TileKey candidate = key;; candidate = candidate.parent()) {
+  std::optional<std::shared_ptr<const HeightTile>> own = m_heights.find(key);
+  if (own) {
+    return *own;
+  }
+  if (exact) {
+    return nullptr;
+  }
+  std::shared_ptr<const HeightTile> ancestor;
+  for (TileKey candidate = key; candidate.level > 0 && !ancestor;) {
+    candidate = candidate.parent();
     std::optional<std::shared_ptr<const HeightTile>> found =
         m_heights.find(candidate);
     if (found) {
-      return *found;
+      ancestor = *found;
     }
-    if (exact || candidate.level == 0) {
-      return nullptr;
+  }
+  // Moving back, a tile is drawn in place of its children: their heights
+  // are here and finer than an ancestor's. Joined, they keep the terrain
+  // it showed until the tile's own arrive (from an ancestor alone it lost
+  // its detail, or without one dropped flat to the ellipsoid, and gaps
+  // opened to its neighbours).
+  std::vector<std::shared_ptr<const HeightTile>> children;
+  std::vector<const HeightTile*> sources;
+  int32_t samples = 0;
+  for (int32_t i = 0; i < 4 && key.level < TileKey::maximumLevel; ++i) {
+    std::optional<std::shared_ptr<const HeightTile>> child =
+        m_heights.find(key.child(i));
+    if (child && *child) {
+      children.push_back(*child);
+      sources.push_back(child->get());
+      samples = std::max(samples, (*child)->samples);
     }
+  }
+  if (sources.empty()) {
+    return ancestor;
+  }
+  sources.push_back(ancestor.get());
+  std::optional<HeightTile> joined = composeHeightTile(key, samples, sources);
+  if (!joined) {
+    return ancestor; // some children missing, and no ancestor to fill in
+  }
+  return std::make_shared<const HeightTile>(std::move(*joined));
+}
+
+std::vector<TileKey> TileRenderer::meshesToRebuild()
+{
+  // Drawn meshes built with coarser heights than there are now.
+  std::vector<TileKey> rebuild;
+  if (!m_elevation) {
+    return rebuild;
+  }
+  for (const DrawTile& tile : m_drawTiles) {
+    const std::shared_ptr<const HeightTile> own = heightsFor(tile.key, true);
+    // Its own heights have arrived, or replaced incomplete ones; or finer
+    // ones than it was built with (an ancestor nearer it, or its
+    // children's).
+    const bool better = (own && own != tile.mesh->heights) ||
+                        bestHeightsLevel(tile.key) > tile.mesh->heightsLevel;
+    if (better &&
+        std::find(rebuild.begin(), rebuild.end(), tile.key) == rebuild.end()) {
+      rebuild.push_back(tile.key);
+    }
+  }
+  return rebuild;
+}
+
+int32_t TileRenderer::bestHeightsLevel(TileKey key)
+{
+  // The level of what heightsFor(key, false) would give, without joining
+  // the children's: its own, its children's, an ancestor's; −1 for none.
+  if (m_heights.find(key)) {
+    return key.level;
+  }
+  int32_t ancestor = -1;
+  for (TileKey candidate = key; candidate.level > 0;) {
+    candidate = candidate.parent();
+    if (m_heights.find(candidate)) {
+      ancestor = candidate.level;
+      break;
+    }
+  }
+  int32_t children = 0;
+  for (int32_t i = 0; i < 4 && key.level < TileKey::maximumLevel; ++i) {
+    const std::optional<std::shared_ptr<const HeightTile>> child =
+        m_heights.find(key.child(i));
+    if (child && *child) {
+      ++children;
+    }
+  }
+  if (children == 4 || (children > 0 && ancestor >= 0)) {
+    return key.level;
+  }
+  return ancestor;
+}
+
+namespace
+{
+
+/**
+ * The tile of the same level across side @p side (0 north, 1 east,
+ * 2 south, 3 west) of @p key, the world wrapping east and west; none
+ * beyond a pole.
+ */
+std::optional<TileKey> neighbourKey(TileKey key, int32_t side)
+{
+  const std::int64_t columns = TileKey::columns(key.level);
+  const std::int64_t rows = TileKey::rows(key.level);
+  TileKey next = key;
+  switch (side) {
+  case 0:
+    if (key.y == 0) {
+      return std::nullopt;
+    }
+    --next.y;
+    break;
+  case 1:
+    next.x = static_cast<int32_t>((key.x + 1) % columns);
+    break;
+  case 2:
+    if (key.y + 1 >= rows) {
+      return std::nullopt;
+    }
+    ++next.y;
+    break;
+  default:
+    next.x = static_cast<int32_t>((key.x + columns - 1) % columns);
+    break;
+  }
+  return next;
+}
+
+} // namespace
+
+void TileRenderer::sizeSkirts()
+{
+  // Neighbours drawn from different heights (their own, an ancestor's
+  // coarser ones while theirs load, none yet) disagree along their shared
+  // edge by more than either's own terrain varies, and the background
+  // showed through. Of each pair, whichever edge is higher hangs its
+  // skirt down to the other's lowest. Found from the finer side (or
+  // both, at one level): across each edge the drawn tile at the same
+  // level or above.
+  std::unordered_map<TileKey, std::size_t, TileKeyHash> drawn;
+  for (std::size_t i = 0; i < m_drawTiles.size(); ++i) {
+    drawn.emplace(m_drawTiles[i].key, i);
+  }
+  std::unordered_map<TileKey, float, TileKeyHash> drop;
+  for (const std::pair<const TileKey, std::size_t>& entry : drawn) {
+    drop.emplace(entry.first, 0.0F);
+  }
+  for (const std::pair<const TileKey, std::size_t>& entry : drawn) {
+    const TileKey key = entry.first;
+    const GpuMesh& mesh = *m_drawTiles[entry.second].mesh;
+    for (int32_t side = 0; side < 4; ++side) {
+      std::optional<TileKey> next = neighbourKey(key, side);
+      while (next && drawn.count(*next) == 0) {
+        next = next->level > 0 ? std::optional<TileKey>(next->parent())
+                               : std::nullopt;
+      }
+      if (!next) {
+        continue;
+      }
+      const GpuMesh& other = *m_drawTiles[drawn.at(*next)].mesh;
+      const std::size_t mine = static_cast<std::size_t>(side);
+      const std::size_t facing = static_cast<std::size_t>((side + 2) % 4);
+      float& ownDrop = drop.at(key);
+      float& otherDrop = drop.at(*next);
+      ownDrop = std::max(ownDrop, mesh.edgeHighM.at(mine) -
+                                      other.edgeLowM.at(facing) + 1.0F);
+      otherDrop = std::max(otherDrop, other.edgeHighM.at(facing) -
+                                          mesh.edgeLowM.at(mine) + 1.0F);
+    }
+  }
+  for (DrawTile& tile : m_drawTiles) {
+    tile.skirtDropM = drop.at(tile.key);
   }
 }
 
@@ -784,32 +1006,48 @@ void TileRenderer::requestHeights(const Camera& camera,
   // Drawn tiles and the ones about to be, from the middle of the view
   // outwards.
   std::vector<TileKey> wanted;
+  std::vector<TileKey> coarse;
   const std::chrono::steady_clock::time_point now =
       std::chrono::steady_clock::now();
-  const std::function<void(TileKey)> want = [&](TileKey key) {
-    if (m_noHeights.count(key) != 0) {
-      return;
-    }
-    if (!heightsFor(key, true)) {
-      wanted.push_back(key);
-      return;
-    }
-    // Incomplete heights, due to be asked for again.
-    const std::unordered_map<TileKey, std::chrono::steady_clock::time_point,
-                             TileKeyHash>::const_iterator retry =
-        m_heightsRetry.find(key);
-    if (retry != m_heightsRetry.end() && retry->second <= now) {
-      wanted.push_back(key);
-    }
-  };
+  const std::function<void(TileKey, std::vector<TileKey>&)> want =
+      [&](TileKey key, std::vector<TileKey>& into) {
+        if (m_noHeights.count(key) != 0) {
+          return;
+        }
+        if (!heightsFor(key, true)) {
+          into.push_back(key);
+          return;
+        }
+        // Incomplete heights, due to be asked for again.
+        const std::unordered_map<TileKey, std::chrono::steady_clock::time_point,
+                                 TileKeyHash>::const_iterator retry =
+            m_heightsRetry.find(key);
+        if (retry != m_heightsRetry.end() && retry->second <= now) {
+          into.push_back(key);
+        }
+      };
   std::unordered_set<TileKey, TileKeyHash> selected;
   for (const TileKey& key : selection.render) {
-    want(key);
+    want(key, wanted);
     selected.insert(key);
   }
   for (const TileLoadRequest& request : selection.load) {
-    want(request.key);
+    want(request.key, wanted);
     selected.insert(request.key);
+  }
+  // And the drawn tiles' ancestors, first: few (they share them), and
+  // what a tile coming into view or drawn in place of its children is
+  // built with until its own heights arrive (as imagery has coarse
+  // stand-ins). Without them, moving back from close in, those tiles had
+  // none and were drawn flat on the ellipsoid, below their neighbours.
+  for (const TileKey& key : selection.render) {
+    for (TileKey ancestor = key; ancestor.level > 0;) {
+      ancestor = ancestor.parent();
+      if (!selected.insert(ancestor).second) {
+        break; // and the rest of the way up, from another tile
+      }
+      want(ancestor, coarse);
+    }
   }
   // Incomplete heights no longer wanted are dropped rather than kept as
   // they are: picking and the readout use the finest heights there are,
@@ -825,8 +1063,10 @@ void TileRenderer::requestHeights(const Camera& camera,
       ++it;
     }
   }
+  TileSelector::orderFromViewCentre(camera, coarse);
   TileSelector::orderFromViewCentre(camera, wanted);
-  m_heightLoader->setRequests(wanted);
+  coarse.insert(coarse.end(), wanted.begin(), wanted.end());
+  m_heightLoader->setRequests(coarse);
 }
 
 void TileRenderer::setImageryProvider(std::shared_ptr<ImageryProvider> provider)
@@ -952,6 +1192,8 @@ void TileRenderer::uploadMesh(TileKey key)
     std::unique_ptr<GpuMesh> gpu = std::make_unique<GpuMesh>();
     gpu->heightsLevel = heights ? heights->key.level : -1;
     gpu->heights = heights;
+    gpu->edgeLowM = mesh.edgeLowM;
+    gpu->edgeHighM = mesh.edgeHighM;
     gpu->bytes = mesh.vertices.size() * sizeof(TileVertex);
     gpu->vertices =
         m_device.createBuffer(BufferType::Vertex, BufferUsage::Static,
@@ -1455,6 +1697,18 @@ void TileRenderer::prepare(const Camera& camera)
                     static_cast<float>(rect.centreLatDeg())};
     for (const double shiftM :
          frame.copyShiftsM(rect.westDeg, rect.eastDeg, m_morph < 1.0)) {
+      // Cut at the edge, a little over it so the copies meet without a
+      // crack (as MAP_OVERLAP does between neighbours).
+      const std::pair<double, double> part =
+          frame.copyLonRangeDeg(rect.westDeg, rect.eastDeg, shiftM);
+      const double slackDeg = 1e-4 * rect.widthDeg();
+      tile.copyLonDeg = {
+          part.first > rect.westDeg
+              ? static_cast<float>(part.first - rect.centreLonDeg() - slackDeg)
+              : -1000.0F,
+          part.second < rect.eastDeg
+              ? static_cast<float>(part.second - rect.centreLonDeg() + slackDeg)
+              : 1000.0F};
       tile.mapOrigin = {
           static_cast<float>((offset.xM + shiftM) * frame.planeScale),
           static_cast<float>(offset.yM * frame.planeScale),
@@ -1464,20 +1718,7 @@ void TileRenderer::prepare(const Camera& camera)
   }
   // The tiles split this frame: the drawn tiles' ancestors.
   m_refined.remember(selection.render);
-  // Drawn meshes built with coarser heights than their own, once those
-  // have arrived.
-  std::vector<TileKey> rebuild;
-  if (m_elevation) {
-    for (const DrawTile& tile : m_drawTiles) {
-      const std::shared_ptr<const HeightTile> own = heightsFor(tile.key, true);
-      // Its own heights have arrived, or replaced incomplete ones.
-      if (own && own != tile.mesh->heights &&
-          std::find(rebuild.begin(), rebuild.end(), tile.key) ==
-              rebuild.end()) {
-        rebuild.push_back(tile.key);
-      }
-    }
-  }
+  const std::vector<TileKey> rebuild = meshesToRebuild();
   requestHeights(camera, selection);
   buildMeshes(selection.load, rebuild, builds);
   if (!rebuild.empty()) {
@@ -1485,6 +1726,9 @@ void TileRenderer::prepare(const Camera& camera)
     for (DrawTile& tile : m_drawTiles) {
       tile.mesh = m_meshes.at(tile.key).get();
     }
+  }
+  if (terrainShown()) {
+    sizeSkirts();
   }
   bindImages();
   requestImages(camera);
@@ -1522,14 +1766,15 @@ std::vector<bool> TileRenderer::writeBatchUniforms(LayerRange batch, bool base)
     TileBlock block;
     block.centreHigh = tile.mesh->centreHigh;
     block.centreLow = tile.mesh->centreLow;
-    block.layerInfo = {static_cast<float>(count), base ? 1.0F : 0.0F, 0.0F,
-                       0.0F};
+    block.layerInfo = {static_cast<float>(count), base ? 1.0F : 0.0F,
+                       tile.copyLonDeg[0], tile.copyLonDeg[1]};
     block.mapOrigin = tile.mapOrigin;
     block.projR0 = tile.projR0;
     block.projR1 = tile.projR1;
     block.projR2 = tile.projR2;
     block.projR3 = tile.projR3;
     block.tileGeo = tile.tileGeo;
+    block.skirt = {tile.skirtDropM, 0.0F, 0.0F, 0.0F};
     visible[t] = base;
     for (std::size_t slot = 0; slot < count; ++slot) {
       const std::size_t layerIndex = firstLayer + slot;
