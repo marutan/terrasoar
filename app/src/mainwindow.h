@@ -639,6 +639,22 @@ private:
   void retranslateKmlEditing();
   void updateKmlActions();
   void refreshKmlDocument(const QString& key);
+  /**
+   * The opacity of each entry under @p index that is not fully opaque,
+   * keyed by kmlEntryKey(), so refreshKmlDocument() can give it back to
+   * the entry made again.
+   */
+  std::map<QString, double> kmlEntryOpacities(const QModelIndex& index) const;
+  /** Gives each entry under @p index its opacity from @p opacities. */
+  void restoreKmlEntryOpacities(const QModelIndex& index,
+                                const std::map<QString, double>& opacities);
+  /**
+   * The key for the entry @p index across a refresh: its feature's path in
+   * the document and its name, so an entry whose path now names another
+   * feature (one before it deleted) does not take its opacity. Empty if
+   * the entry is not one of a document's.
+   */
+  QString kmlEntryKey(const QModelIndex& index) const;
   QString kmlKeyOf(const QString& nodeId) const;
   QString kmlTargetFolder(const QString& key) const;
   bool addKmlFeatureToActive(const QString& description, KmlFeature feature);

@@ -25,6 +25,7 @@
 #include <vector>
 
 #include <QAction>
+#include <QColor>
 #include <QDateTime>
 #include <QDateTimeEdit>
 #include <QDialogButtonBox>
@@ -33,13 +34,14 @@
 #include <QLabel>
 #include <QLocale>
 #include <QMenu>
+#include <QPalette>
 #include <QPushButton>
-#include <QStyle>
 #include <QTimeZone>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include "drawnicons.h"
 #include "ts/time/programclock.h"
 
 namespace ts
@@ -199,8 +201,6 @@ ClockWidget::ClockWidget(ProgramClock* clock, QWidget* parent)
     (*b.first)->setAutoRaise(true);
     layout->addWidget(*b.first);
   }
-  m_backAction->setIcon(style()->standardIcon(QStyle::SP_MediaSeekBackward));
-  m_forwardAction->setIcon(style()->standardIcon(QStyle::SP_MediaSeekForward));
   m_timeButton->setObjectName(QStringLiteral("clockTime"));
   m_timeButton->setAutoRaise(true);
   connect(m_timeButton, &QToolButton::clicked, this, &ClockWidget::jump);
@@ -281,6 +281,8 @@ void ClockWidget::changeEvent(QEvent* event)
 {
   if (event->type() == QEvent::LanguageChange) {
     retranslateUi();
+  } else if (event->type() == QEvent::PaletteChange) {
+    updateIcons();
   }
   QWidget::changeEvent(event);
 }
@@ -345,14 +347,24 @@ void ClockWidget::retranslateMenus()
   }
 }
 
+void ClockWidget::updateIcons()
+{
+  // Drawn in the button text colour (the style's own media icons are
+  // black, which is lost on a dark status bar).
+  const QColor colour = palette().color(QPalette::ButtonText);
+  m_backAction->setIcon(seekBackwardIcon(colour));
+  m_forwardAction->setIcon(seekForwardIcon(colour));
+  m_playAction->setIcon(m_clock->isRunning() ? pauseIcon(colour)
+                                             : playIcon(colour));
+}
+
 void ClockWidget::updateState()
 {
   const bool running = m_clock->isRunning();
   m_playAction->setText(running ? tr("&Pause") : tr("&Play"));
   m_playAction->setToolTip(running ? tr("Pause the clock")
                                    : tr("Run the clock"));
-  m_playAction->setIcon(style()->standardIcon(running ? QStyle::SP_MediaPause
-                                                      : QStyle::SP_MediaPlay));
+  updateIcons();
   m_rateButton->setText(m_clock->isRealTime() ? tr("Real time")
                                               : rateLabel(m_clock->rate()));
   for (QAction* action : m_rateActions) {

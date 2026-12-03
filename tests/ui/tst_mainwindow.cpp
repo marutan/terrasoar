@@ -589,6 +589,24 @@ bool runVectorProperties(
 namespace
 {
 
+/** The mean lightness of @p action's icon's drawn pixels; -1 if none. */
+int32_t iconLightness(const QAction& action)
+{
+  const QImage image = action.icon().pixmap(32, 32).toImage();
+  int64_t sum = 0;
+  int64_t count = 0;
+  for (int32_t y = 0; y < image.height(); ++y) {
+    for (int32_t x = 0; x < image.width(); ++x) {
+      const QColor colour = image.pixelColor(x, y);
+      if (colour.alpha() > 200) {
+        sum += colour.lightness();
+        ++count;
+      }
+    }
+  }
+  return count == 0 ? -1 : static_cast<int32_t>(sum / count);
+}
+
 /** The feature named @p name in @p feature; null if none. */
 const ts::KmlFeature* find(const ts::KmlFeature& feature, const QString& name)
 {
@@ -613,6 +631,45 @@ class TestMainWindow : public QObject
 private:
   /** A base pack for every test, as an installed program has. */
   QTemporaryDir m_basePack;
+
+  /**
+   * The overlay of kmlEditing() (entry "overlay" under @p root, the
+   * rectangle @p box reads) keeps the opacity it was given in the tree
+   * when moved, turned or undone: its entry is made again from the
+   * document each time.
+   */
+  void overlayKeepsOpacity(ts::MainWindow& window, ts::GlobeView* view,
+                           ts::LayerTreeModel* model, const QModelIndex& root,
+                           const std::function<ts::KmlLatLonBox()>& box)
+  {
+    const std::function<QModelIndex()> entry = [model, root]() {
+      for (int32_t i = 0; i < model->rowCount(root); ++i) {
+        const QModelIndex child = model->index(i, 0, root);
+        if (model->data(child).toString() == QLatin1String("overlay")) {
+          return child;
+        }
+      }
+      return QModelIndex();
+    };
+    const std::function<double()> opacity = [model, &entry]() {
+      return model->data(entry(), ts::LayerTreeModel::OpacityRole).toDouble();
+    };
+    if (!entry().isValid()) {
+      QFAIL("no overlay entry");
+    }
+    model->setData(entry(), 0.4, ts::LayerTreeModel::OpacityRole);
+    view->dragHandle(4, ts::LonLat{26.0, 3.5});
+    QCOMPARE(box().west, 21.0);
+    QCOMPARE(opacity(), 0.4);
+    view->dragHandle(2, ts::LonLat{26.0, 9.0}, Qt::ControlModifier);
+    QVERIFY(box().rotationDeg != 0.0);
+    QCOMPARE(opacity(), 0.4);
+    QVERIFY(window.undoKml());
+    QVERIFY(window.undoKml());
+    QCOMPARE(box().west, 20.0);
+    QCOMPARE(opacity(), 0.4);
+    model->setData(entry(), 1.0, ts::LayerTreeModel::OpacityRole);
+  }
 
   /**
    * The overlay handle drags of kmlEditing(): the sides' Ts, Shift (about
@@ -4680,6 +4737,10 @@ private slots:
       QCOMPARE(box().north, 6.0);
       QVERIFY(window.undoKml());
       QCOMPARE(box().west, 20.0);
+      overlayKeepsOpacity(window, view, model, root, box);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
       overlayHandleDrags(window, view, document, box);
       if (QTest::currentTestFailed()) {
         return;
@@ -6397,6 +6458,45 @@ private slots:
     ts::AddSatellitesDialog groups(nullptr);
     groups.accept();
     QVERIFY(!groups.layerDefinition());
+  }
+
+  void clockIconsFollowPalette()
+  {
+    // The clock's step, play and pause icons are drawn in the button text
+    // colour: dark on a light theme, light on a dark one.
+    const QPalette original = QApplication::palette();
+    ts::ProgramClock clock;
+    ts::ClockWidget widget(&clock, nullptr);
+    const std::vector<QAction*> actions{widget.stepBackAction(),
+                                        widget.playAction(),
+                                        widget.stepForwardAction()};
+    const std::vector<std::pair<QColor, bool>> themes{
+        {QColor(20, 20, 20), false}, {QColor(235, 235, 235), true}};
+    for (const std::pair<QColor, bool>& theme : themes) {
+      QPalette palette = original;
+      palette.setColor(QPalette::ButtonText, theme.first);
+      QApplication::setPalette(palette);
+      QCoreApplication::processEvents();
+      // Both play and pause, so the icon set on each toggle is checked.
+      for (int32_t toggle = 0; toggle < 2; ++toggle) {
+        for (const QAction* action : actions) {
+          const int32_t light = iconLightness(*action);
+          const bool ok =
+              light >= 0 && (theme.second ? light > 180 : light < 80);
+          if (!ok) {
+            QApplication::setPalette(original);
+            QFAIL(
+                qPrintable(QStringLiteral("%1 icon lightness %2 on a %3 theme")
+                               .arg(action->objectName())
+                               .arg(light)
+                               .arg(theme.second ? QStringLiteral("dark")
+                                                 : QStringLiteral("light"))));
+          }
+        }
+        widget.playAction()->trigger();
+      }
+    }
+    QApplication::setPalette(original);
   }
 
   void clockWidgetAndProjects()

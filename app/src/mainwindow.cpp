@@ -60,8 +60,6 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPainterPath>
-#include <QPen>
-#include <QPixmap>
 #include <QPolygonF>
 #include <QProgressDialog>
 #include <QSettings>
@@ -87,6 +85,7 @@
 #include "appsettings.h"
 #include "balloonwindow.h"
 #include "clockwidget.h"
+#include "drawnicons.h"
 #include "elevationprofiledialog.h"
 #include "featureinfowindow.h"
 #include "globeview.h"
@@ -192,31 +191,6 @@ bool usesCelestrak(const QJsonArray& nodes)
     }
   }
   return false;
-}
-
-/**
- * An icon drawn by @p draw in @p colour at each toolbar size, so it is sharp
- * at any scale and fits the style's light or dark text. @p draw is given
- * the painter, its pen already set, and the square to draw in, inset by
- * half the pen and a little more.
- */
-QIcon drawnIcon(const QColor& colour,
-                const std::function<void(QPainter&, const QRectF&)>& draw)
-{
-  QIcon icon;
-  for (const int32_t size : {16, 22, 24, 32, 48, 64}) {
-    QPixmap pixmap(size, size);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    const qreal pen = std::max(1.0, size / 16.0);
-    painter.setPen(QPen(colour, pen));
-    const qreal inset = pen / 2.0 + size / 32.0;
-    draw(painter, QRectF(inset, inset, size - 2.0 * inset, size - 2.0 * inset));
-    painter.end();
-    icon.addPixmap(pixmap);
-  }
-  return icon;
 }
 
 /** @p text (a word or two letters) in bold in a rounded box. */
