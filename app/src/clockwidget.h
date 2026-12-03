@@ -131,12 +131,20 @@ public:
   void jump();
 
 protected:
-  /** Re-applies all text on QEvent::LanguageChange. */
+  /**
+   * Re-applies all text on QEvent::LanguageChange, and redraws the icons
+   * in the new colours on QEvent::PaletteChange.
+   */
   void changeEvent(QEvent* event) override;
 
 private:
   void retranslateUi();
   void updateState();
+  /**
+   * Sets the step and play or pause icons, drawn in the palette's button
+   * text colour so they show in light and dark themes.
+   */
+  void updateIcons();
   void updateTime();
   void togglePlay();
   void buildMenus();

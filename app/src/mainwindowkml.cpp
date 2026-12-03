@@ -24,8 +24,10 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <set>
 #include <utility>
+#include <vector>
 
 #include <QAction>
 #include <QApplication>
@@ -40,7 +42,9 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QModelIndex>
 #include <QStatusBar>
+#include <QString>
 #include <QTimer>
 #include <QTreeView>
 #include <QUuid>
@@ -548,7 +552,9 @@ void MainWindow::refreshKmlDocument(const QString& key)
     if (!index.isValid()) {
       continue;
     }
-    // Its entries made again from the document as it is now.
+    // Its entries made again from the document as it is now, each keeping
+    // the opacity the user gave it (the document does not hold it).
+    const std::map<QString, double> opacities = kmlEntryOpacities(index);
     while (m_layers->rowCount(index) > 0) {
       m_layers->removeNode(
           m_layers->index(m_layers->rowCount(index) - 1, 0, index));
@@ -562,6 +568,7 @@ void MainWindow::refreshKmlDocument(const QString& key)
     } else if (shared->root.kind == KmlFeature::Kind::Placemark) {
       addKmlPlace(*shared, shared->root, QString(), index, 0);
     }
+    restoreKmlEntryOpacities(index, opacities);
   }
   m_refreshingKml = wasRefreshing;
   // The selection, if it is still there.
@@ -571,6 +578,64 @@ void MainWindow::refreshKmlDocument(const QString& key)
   }
   showKmlHandles();
   updateKmlActions();
+}
+
+QString MainWindow::kmlEntryKey(const QModelIndex& index) const
+{
+  const std::map<QString, std::pair<QString, QString>>::const_iterator node =
+      m_kmlNodes.find(
+          m_layers->data(index, LayerTreeModel::NodeIdRole).toString());
+  if (node == m_kmlNodes.end()) {
+    return QString();
+  }
+  return node->second.second + QLatin1Char('\n') +
+         m_layers->data(index).toString();
+}
+
+std::map<QString, double>
+MainWindow::kmlEntryOpacities(const QModelIndex& index) const
+{
+  std::map<QString, double> opacities;
+  std::vector<QModelIndex> pending = {index};
+  while (!pending.empty()) {
+    const QModelIndex parent = pending.back();
+    pending.pop_back();
+    const int32_t rows = m_layers->rowCount(parent);
+    for (int32_t row = 0; row < rows; ++row) {
+      const QModelIndex child = m_layers->index(row, 0, parent);
+      pending.push_back(child);
+      const double opacity =
+          m_layers->data(child, LayerTreeModel::OpacityRole).toDouble();
+      const QString key = kmlEntryKey(child);
+      if (opacity < 1.0 && !key.isEmpty()) {
+        opacities[key] = opacity;
+      }
+    }
+  }
+  return opacities;
+}
+
+void MainWindow::restoreKmlEntryOpacities(
+    const QModelIndex& index, const std::map<QString, double>& opacities)
+{
+  if (opacities.empty()) {
+    return;
+  }
+  std::vector<QModelIndex> pending = {index};
+  while (!pending.empty()) {
+    const QModelIndex parent = pending.back();
+    pending.pop_back();
+    const int32_t rows = m_layers->rowCount(parent);
+    for (int32_t row = 0; row < rows; ++row) {
+      const QModelIndex child = m_layers->index(row, 0, parent);
+      pending.push_back(child);
+      const std::map<QString, double>::const_iterator opacity =
+          opacities.find(kmlEntryKey(child));
+      if (opacity != opacities.end()) {
+        m_layers->setData(child, opacity->second, LayerTreeModel::OpacityRole);
+      }
+    }
+  }
 }
 
 void MainWindow::selectKmlFeature(const QString& key, const QString& path)
