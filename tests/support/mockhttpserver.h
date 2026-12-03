@@ -122,6 +122,11 @@ public:
   {
     m_thread->quit();
     m_thread->wait();
+    // The thread has finished, but QThread::wait() synchronises inside Qt,
+    // which isn't built with ThreadSanitizer: taking the lock the thread
+    // wrote the requests under shows TSan that its writes come before the
+    // members are destroyed (else a false data race, see tests/tsan.supp).
+    const std::lock_guard<std::mutex> lock(m_mutex);
   }
 
   MockHttpServer(const MockHttpServer&) = delete;
