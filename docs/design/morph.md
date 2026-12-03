@@ -119,9 +119,19 @@ not the tiles' triangles and would otherwise fight them. On the finished
 map everything is at one depth and the bias simply lets them through.
 
 **The world wraps around.** The map repeats every 2πa in x. Each tile is
-placed in the copy of the world nearest the centre of the view, and a
-tile that straddles the edge opposite the centre is drawn twice, once on
-each side (`MapFrame::copyShiftsM()`); vectors likewise, per stored tile.
+placed in the copy of the world nearest the centre of the view, and a tile
+that straddles the edge opposite the centre is drawn twice, once on each
+side (`MapFrame::copyShiftsM()`); vectors likewise, per stored tile. While
+the globe unrolls, the whole world width around the centre is filled. A
+vector piece can be as wide as half the world (a level 0 storage tile), so
+each of its copies is clipped at the edge half a world from the centre
+(`MapFrame::copyLonRangeDeg()`). Otherwise the copy across the edge would
+carry the whole piece out beside the unrolling map. Tiles are cut the same
+way: their fragment shaders discard outside the copy's longitudes
+(`tsOutsideCopy()`), which reach 0.01 % of the tile past the edge so the
+two copies meet without a crack. A piece that only ends on the edge (the
+two halves of the world, centred on 0° as at start-up) gets no second
+copy: rounding must not put it a hair over.
 Because tiles end at the antimeridian and are placed whole, **nothing is
 ever stretched across the map**: there is no antimeridian special case in
 the shaders. Zooming out stops when the view is one world wide

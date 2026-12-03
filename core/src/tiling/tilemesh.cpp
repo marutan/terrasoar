@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -186,6 +187,35 @@ std::array<float, 2> slopeAt(const GridTerrain& terrain, TileKey key, int32_t n,
   return {static_cast<float>(towardsEast), static_cast<float>(towardsNorth)};
 }
 
+/**
+ * Sets @p mesh's edgeLowM and edgeHighM from the drawn terrain along each
+ * edge of its grid (@p n segments).
+ */
+void measureEdges(const GridTerrain& terrain, int32_t n, TileMesh& mesh)
+{
+  // Where each edge's vertices are: the first grid vertex (column, row)
+  // and the step to the next. North, east, south, west.
+  const std::array<std::array<int32_t, 4>, 4> edges = {{
+      {0, 0, 1, 0},
+      {n, 0, 0, 1},
+      {0, n, 1, 0},
+      {0, 0, 0, 1},
+  }};
+  for (std::size_t side = 0; side < edges.size(); ++side) {
+    const std::array<int32_t, 4>& edge = edges.at(side);
+    double low = std::numeric_limits<double>::max();
+    double high = std::numeric_limits<double>::lowest();
+    for (int32_t i = 0; i <= n; ++i) {
+      const double land =
+          landAt(terrain, n, edge[0] + i * edge[2], edge[1] + i * edge[3]);
+      low = std::min(low, land);
+      high = std::max(high, land);
+    }
+    mesh.edgeLowM.at(side) = static_cast<float>(low);
+    mesh.edgeHighM.at(side) = static_cast<float>(high);
+  }
+}
+
 } // namespace
 
 TileMesh buildTileMesh(TileKey key, int32_t segments, const HeightTile* heights)
@@ -234,6 +264,13 @@ TileMesh buildTileMesh(TileKey key, int32_t segments, const HeightTile* heights)
         range = std::minmax_element(terrain.landM.begin(), terrain.landM.end());
     dropM = static_cast<float>(*range.second - *range.first + 1.0);
   }
+  // Each edge's lowest and highest terrain, for the neighbours' skirts.
+  mesh.edgeLowM.fill(heights != nullptr ? 0.0F : TileMesh::flatEdgeLowM);
+  mesh.edgeHighM.fill(0.0F);
+  if (heights != nullptr) {
+    measureEdges(terrain, n, mesh);
+  }
+
   const double depthM = tileSkirtDepthM(key.level, n);
   for (const std::array<int32_t, 2>& cell : borderCells(n)) {
     const TileVertex& top =

@@ -239,25 +239,72 @@ MapPoint MapFrame::offsetOf(double latDeg, double lonDeg) const
   return offsetOf(projection->forward(latDeg, lonDeg));
 }
 
+namespace
+{
+
+/**
+ * How far past an edge something must reach to count as beyond it, as a
+ * fraction of the world's width (4 cm on the Earth): rounding leaves a
+ * piece that ends on the edge (half the world, centred on 0°) a hair over
+ * it, and it would be drawn again across the map.
+ */
+constexpr double edgeSlack = 1e-9;
+
+/**
+ * The x extent {west, east} of the nearest copy of what lies between the
+ * meridians westDeg and eastDeg, as offsets from the centre in map metres
+ * (on a map that repeats).
+ */
+std::pair<double, double> copySpanM(const MapFrame& frame, double westDeg,
+                                    double eastDeg)
+{
+  const double middleXM =
+      frame
+          .offsetOf(frame.projection->forward(frame.centreLatDeg,
+                                              0.5 * (westDeg + eastDeg)))
+          .xM;
+  const double halfSpanM =
+      0.5 * (eastDeg - westDeg) / 360.0 * frame.worldWidthM;
+  return {middleXM - halfSpanM, middleXM + halfSpanM};
+}
+
+} // namespace
+
 std::vector<double> MapFrame::copyShiftsM(double westDeg, double eastDeg,
                                           bool wholeWorld) const
 {
   if (!(worldWidthM > 0.0)) {
     return {0.0}; // one copy; whether it is in view is the caller's test
   }
-  const double middleXM =
-      offsetOf(projection->forward(centreLatDeg, 0.5 * (westDeg + eastDeg))).xM;
-  const double halfSpanM = 0.5 * (eastDeg - westDeg) / 360.0 * worldWidthM;
-  const double viewM =
-      wholeWorld ? 0.5 * worldWidthM : std::min(viewHalfXM, 0.5 * worldWidthM);
+  const std::pair<double, double> span = copySpanM(*this, westDeg, eastDeg);
+  const double viewM = (wholeWorld ? 0.5 * worldWidthM
+                                   : std::min(viewHalfXM, 0.5 * worldWidthM)) -
+                       edgeSlack * worldWidthM;
   std::vector<double> shifts;
   for (const double shift : {0.0, -worldWidthM, worldWidthM}) {
-    if (middleXM + shift - halfSpanM < viewM &&
-        middleXM + shift + halfSpanM > -viewM) {
+    if (span.first + shift < viewM && span.second + shift > -viewM) {
       shifts.push_back(shift);
     }
   }
   return shifts;
+}
+
+// West then east, as copyShiftsM(); then the copy's shift.
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+std::pair<double, double>
+MapFrame::copyLonRangeDeg(double westDeg, double eastDeg, double shiftM) const
+// NOLINTEND(bugprone-easily-swappable-parameters)
+{
+  if (!(worldWidthM > 0.0)) {
+    return {westDeg, eastDeg};
+  }
+  // A map that repeats is cylindrical: x goes evenly with longitude.
+  const std::pair<double, double> span = copySpanM(*this, westDeg, eastDeg);
+  const double halfWorldM = 0.5 * worldWidthM;
+  const double degPerM = 360.0 / worldWidthM;
+  const double cutWestM = std::max(-halfWorldM - (span.first + shiftM), 0.0);
+  const double cutEastM = std::max(span.second + shiftM - halfWorldM, 0.0);
+  return {westDeg + cutWestM * degPerM, eastDeg - cutEastM * degPerM};
 }
 
 Camera::Camera()

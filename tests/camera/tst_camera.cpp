@@ -1006,6 +1006,43 @@ private slots:
     QCOMPARE(wide.mapFrame().copyShiftsM(45.0, 67.5, false), Shifts{0.0});
   }
 
+  void mapCopiesStayWithinHalfAWorld()
+  {
+    // While the globe unrolls, centred on 0° as at start-up: the two
+    // halves of the world end on the edge and are drawn once each, not
+    // again across the map (rounding put them a hair over it).
+    using Shifts = std::vector<double>;
+    ts::Camera camera;
+    camera.setViewportSize(widthPx, heightPx);
+    camera.setMapProjection(ts::projectionById(QStringLiteral("mercator")));
+    camera.setMorph(0.5);
+    camera.setPose(ts::CameraPose{});
+    const ts::MapFrame frame = camera.mapFrame();
+    QCOMPARE(frame.copyShiftsM(-180.0, 0.0, true), Shifts{0.0});
+    QCOMPARE(frame.copyShiftsM(0.0, 180.0, true), Shifts{0.0});
+    const std::pair<double, double> whole = {-180.0, 0.0};
+    QCOMPARE(frame.copyLonRangeDeg(-180.0, 0.0, 0.0), whole);
+
+    // Centred on 10°: the western half straddles the edge at −170°. Each
+    // copy draws only its own side of it.
+    camera.setPose(ts::CameraPose{20.0, 10.0, 2.6e7, 0.0, 0.0});
+    const ts::MapFrame shifted = camera.mapFrame();
+    const double world = shifted.worldWidthM;
+    const Shifts shifts = shifted.copyShiftsM(-180.0, 0.0, true);
+    QCOMPARE(shifts, (Shifts{0.0, world}));
+    const std::pair<double, double> near =
+        shifted.copyLonRangeDeg(-180.0, 0.0, 0.0);
+    const std::pair<double, double> across =
+        shifted.copyLonRangeDeg(-180.0, 0.0, world);
+    QVERIFY(std::abs(near.first + 170.0) < 1e-9);
+    QCOMPARE(near.second, 0.0);
+    QCOMPARE(across.first, -180.0);
+    QVERIFY(std::abs(across.second + 170.0) < 1e-9);
+    // The eastern half is wholly inside: unchanged.
+    const std::pair<double, double> east = {0.0, 180.0};
+    QCOMPARE(shifted.copyLonRangeDeg(0.0, 180.0, 0.0), east);
+  }
+
   void mapPickProjectRoundTrip()
   {
     // Pixel → point → pixel on every map, across the antimeridian too.

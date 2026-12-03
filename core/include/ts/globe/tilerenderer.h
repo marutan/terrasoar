@@ -377,6 +377,9 @@ private:
   void takeHeights();
   void requestHeights(const Camera& camera, const TileSelection& selection);
   std::shared_ptr<const HeightTile> heightsFor(TileKey key, bool exact);
+  std::vector<TileKey> meshesToRebuild();
+  int32_t bestHeightsLevel(TileKey key);
+  void sizeSkirts();
   void applySelectionSettings();
   void requestImages(const Camera& camera);
   bool requestCoarserImage(Source& source, TileKey key,

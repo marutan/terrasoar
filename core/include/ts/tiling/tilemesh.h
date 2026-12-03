@@ -91,6 +91,23 @@ struct TileMesh {
   /** (segments + 1)² grid vertices row by row from the north-west, then
    *  4 × segments skirt vertices. */
   std::vector<TileVertex> vertices;
+  /**
+   * The lowest and highest drawn terrain along each edge (north, east,
+   * south, west): heights above sea level in terrain metres, the sea
+   * floor flattened to 0 (TileVertex::terrain). Without heights the tile
+   * lies on the ellipsoid, which may be below sea level: its lowest is
+   * then flatEdgeLowM. A renderer sizes the skirts from what the
+   * neighbours drawn next to a tile need (see docs/design/terrain.md).
+   */
+  std::array<float, 4> edgeLowM{};
+  /** See edgeLowM. */
+  std::array<float, 4> edgeHighM{};
+
+  /**
+   * edgeLowM of a tile without heights, on the ellipsoid: as far below
+   * sea level as the geoid ever is (about 106 m), and a little more.
+   */
+  static constexpr float flatEdgeLowM = -110.0F;
 };
 
 struct HeightTile;

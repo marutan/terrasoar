@@ -26,6 +26,7 @@
 #include <cstring>
 #include <functional>
 #include <thread>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -606,13 +607,19 @@ void VectorRenderer::addItem(Source& source, const Camera& camera,
                              const GpuMesh* mesh, const GeoRect& clip)
 {
   if (camera.morph() <= 0.0) {
-    source.items.push_back(DrawItem{mesh, clip, 0.0});
+    source.items.push_back(DrawItem{mesh, clip, 0.0, clip.centreLonDeg()});
     return;
   }
-  // On the map: once for each copy of the world the piece shows in.
-  for (const double shiftM : camera.mapFrame().copyShiftsM(
-           clip.westDeg, clip.eastDeg, camera.morph() < 1.0)) {
-    source.items.push_back(DrawItem{mesh, clip, shiftM});
+  // On the map: once for each copy of the world the piece shows in, each
+  // cut at the edge half a world from the centre (the copy across the
+  // edge draws what lies beyond it).
+  const MapFrame frame = camera.mapFrame();
+  for (const double shiftM :
+       frame.copyShiftsM(clip.westDeg, clip.eastDeg, camera.morph() < 1.0)) {
+    GeoRect part = clip;
+    std::tie(part.westDeg, part.eastDeg) =
+        frame.copyLonRangeDeg(clip.westDeg, clip.eastDeg, shiftM);
+    source.items.push_back(DrawItem{mesh, part, shiftM, clip.centreLonDeg()});
   }
 }
 
@@ -728,6 +735,7 @@ struct Placement {
   double latDeg = 0.0;
   GeoRect clip;
   double mapShiftM = 0.0;
+  double pieceLonDeg = 0.0;
 };
 
 /**
@@ -771,12 +779,11 @@ VectorBlock placedBlock(const Placement& place, const MapFrame* frame)
     const double dLonRad = degToRad(normaliseLonDeg(lon - referenceLonDeg));
     const MapPoint offset = frame->offsetOf(referenceLatDeg, referenceLonDeg);
     // offsetOf() takes the copy nearest the view's centre; the copies
-    // of this piece were counted from the middle of its clip rectangle.
-    const double pieceXM =
-        frame
-            ->offsetOf(projection.forward(frame->centreLatDeg,
-                                          place.clip.centreLonDeg()))
-            .xM;
+    // of this piece were counted from the middle of the whole piece.
+    const double pieceXM = frame
+                               ->offsetOf(projection.forward(
+                                   frame->centreLatDeg, place.pieceLonDeg))
+                               .xM;
     double originXM = offset.xM;
     const double halfWorldM = 0.5 * frame->worldWidthM;
     if (originXM - pieceXM > halfWorldM) {
@@ -858,10 +865,11 @@ void VectorRenderer::writeUniforms(const Camera& camera)
     const VectorLayerDraw& draw = m_layers[i].second;
     for (const DrawItem& item : source->items) {
       const GpuMesh& mesh = *item.mesh;
-      VectorBlock values = placedBlock(
-          Placement{mesh.centreHigh, mesh.centreLow, mesh.centreLonDeg,
-                    mesh.centreLatDeg, item.clip, item.mapShiftM},
-          onMap ? &frame : nullptr);
+      VectorBlock values =
+          placedBlock(Placement{mesh.centreHigh, mesh.centreLow,
+                                mesh.centreLonDeg, mesh.centreLatDeg, item.clip,
+                                item.mapShiftM, item.pieceLonDeg},
+                      onMap ? &frame : nullptr);
       // One block per run: the same place, the run's colours and width;
       // fill runs first, then segment runs (drawLayer() counts so).
       std::vector<VectorRun> runs = mesh.fillRuns;

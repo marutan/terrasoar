@@ -206,6 +206,11 @@ private:
     GeoRect clip;
     /** Which copy of the world on the flat map: its shift in x, metres. */
     double mapShiftM = 0.0;
+    /**
+     * The middle meridian of the piece the copies were counted from
+     * (MapFrame::copyShiftsM()); the clip may be only part of it.
+     */
+    double pieceLonDeg = 0.0;
   };
 
   std::unique_ptr<GpuMesh> createGpuMesh(const VectorTileMesh& mesh) const;

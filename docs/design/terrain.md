@@ -282,9 +282,16 @@ becomes the map). Two choices are in that formula:
   Netherlands) is flattened too; a land mask could keep it (Phase 7d).
 
 The tile's mesh is built with the heights of its own key once they have
-arrived, with the finest ancestor's meanwhile (interpolated, so the
-terrain is there at once and only sharpens), and rebuilt when its own
-arrive (`GpuMesh::heightsLevel`).
+arrived. Meanwhile it is built with its four children's, joined, where
+they are here (moving back, a tile drawn in place of its children keeps
+their terrain: `composeHeightTile()`), or else with the finest
+ancestor's, interpolated, so the terrain is there at once and only
+sharpens. It is rebuilt when its own arrive, or finer ones than it was
+built with (`GpuMesh::heightsLevel`). The drawn tiles' ancestors, up to
+level 0, are asked for before the tiles' own heights: they are few, and
+a tile coming into view always has one near it to be built with. Before
+that, moving back fast from close in, those tiles had no heights at all
+and were drawn flat on the ellipsoid, kilometres below their neighbours.
 
 **Shading.** The tile shader shades imagery by the surface normal. With
 terrain the normal is tilted by the slopes (`tsTerrainNormal()`), scaled
@@ -294,10 +301,29 @@ by the exaggeration, so relief is lit by the same sun as the globe.
 terrain at different spacings, so their shared edges differ. Every
 tile's skirt already hung below its border by the chord's sag; with
 terrain it hangs further, by the range of the tile's drawn heights plus
-1 m (`d`, scaled by the exaggeration in the shader), which covers any
-neighbour. `tests/globe` draws steep exaggerated terrain against a
-magenta sky and checks that no sky shows below the horizon; without the
-drop it finds the cracks.
+1 m (`d`, scaled by the exaggeration in the shader), which covers a
+neighbour drawn from its own heights. `tests/globe` draws steep
+exaggerated terrain against a magenta sky and checks that no sky shows
+below the horizon; without the drop it finds the cracks.
+
+A neighbour drawn from other heights (an ancestor's, smoothed, while its
+own load) can be far from that range along the shared edge, higher or
+lower, and the background showed through, moving back fast over
+mountains. So each mesh records the lowest and highest terrain along
+each of its four edges (`TileMesh::edgeLowM`, `edgeHighM`; a tile
+without heights lies on the ellipsoid, below any sea level), and each
+frame `TileRenderer::sizeSkirts()` finds, for every drawn tile, the drawn
+tile across each edge at its level or above (finer ones find it from
+their side). Of each pair, whichever is higher hangs its skirt down to
+the other's lowest: the tile's block carries that depth (`skirt.x`), and
+the vertex shader takes it for skirt vertices (`gl_VertexID` past the
+grid) where it is more than `d`. Skirts only hang deeper where the
+neighbours disagree: at a settled view they barely change, and a frame
+costs about what it did (2 % at the tilt limit in software GL; skirts
+down to sea level everywhere took twice as long). `tests/globe`'s
+zoomingOutOverTerrainLeavesNoGaps zooms out fast over mountains whose
+heights take 150 ms each and counts background pixels below the horizon
+that the frames before and after cover: about 4400 before, none now.
 
 **The ray-cast ellipsoid.** On the globe the surface colour and the
 graticule are normally ray-cast against the ellipsoid in one full-screen
