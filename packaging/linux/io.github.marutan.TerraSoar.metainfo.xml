@@ -79,6 +79,16 @@
     <category>Geography</category>
   </categories>
   <releases>
+    <release version="0.0.9" date="2026-12-04">
+      <description>
+        <p>Imagery and terrain layers have Properties… in the layer list:
+        their name and opacity, and where their tiles come from. Fixed: gaps
+        in the terrain when zooming out fast over tilted views, a second copy
+        of the map drawn while changing between globe and map, clock buttons
+        hard to see in dark mode, and KML ground overlays losing their
+        opacity when edited.</p>
+      </description>
+    </release>
     <release version="0.0.8" date="2026-12-03">
       <description>
         <p>A Day and Night layer darkens the night side of the Earth; File →
