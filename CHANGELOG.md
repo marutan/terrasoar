@@ -7,6 +7,8 @@ All notable changes to Terra Soar. The format follows
 
 ## [Unreleased]
 
+## [0.0.9] – 2026-12-04
+
 ### Added
 
 - Imagery and terrain layers have **Properties…** in their right-click
@@ -14,6 +16,20 @@ All notable changes to Terra Soar. The format follows
   and where their tiles come from (the service, its address, layers and
   format, a terrain service's encoding and height reference, the file or
   pack, the credit, and any problem).
+
+### Fixed
+
+- With the terrain on and the view tilted towards the horizon, zooming
+  out fast no longer opens gaps to the background at tile edges and in
+  the distance: heights for the tiles coming into view are fetched first,
+  and the edges between tiles hang down far enough to cover the steps.
+- Changing between the globe and the map no longer draws a second copy of
+  the shoreline, land and imagery beside the Earth during the change.
+- The clock's buttons in the status bar (step back, play or pause, step
+  forward) are drawn in the theme's text colour, so they can be seen in
+  dark mode.
+- Moving, turning or resizing a KML ground overlay, or undoing it, no
+  longer resets its opacity to fully opaque.
 
 ## [0.0.8] – 2026-12-03
 
@@ -527,7 +543,8 @@ The first public build: everything below is new.
   and the third-party notices.
 - English text throughout, ready for translation (Qt Linguist).
 
-[Unreleased]: https://github.com/marutan/terrasoar/compare/v0.0.8...HEAD
+[Unreleased]: https://github.com/marutan/terrasoar/compare/v0.0.9...HEAD
+[0.0.9]: https://github.com/marutan/terrasoar/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/marutan/terrasoar/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/marutan/terrasoar/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/marutan/terrasoar/compare/v0.0.5...v0.0.6
