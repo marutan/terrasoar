@@ -6164,6 +6164,10 @@ private slots:
         QStringLiteral(TS_TEST_DATA_DIR "/../orbits/data/stations.tle");
     ts::MainWindow window;
     QVERIFY(!window.clock()->isTicking());
+    // Near the elements' epoch (20 November 2026): later than 14 days
+    // after it they are old, and their labels say so.
+    window.clock()->setTime(
+        QDateTime(QDate(2026, 11, 20), QTime(5, 0), QTimeZone::utc()));
     QString error;
     QVERIFY2(window.openFile(path, &error), qPrintable(error));
     const QModelIndex layer = window.layerModel()->index(0, 0);
@@ -6188,8 +6192,6 @@ private slots:
       QCOMPARE(globe->satelliteLabels().size(), std::size_t{13});
     }
     // The clock moves them.
-    window.clock()->setTime(
-        QDateTime(QDate(2026, 11, 20), QTime(5, 0), QTimeZone::utc()));
     QVERIFY(QTest::qWaitFor([&]() { return !satellites->isBusy(); }, 10000));
     const ts::Vec3 before = satellites->drawn().front().state.positionEcefM;
     window.clock()->step(60.0);
