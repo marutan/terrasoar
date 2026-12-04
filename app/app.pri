@@ -71,6 +71,7 @@ HEADERS += \
     $$PWD/src/satellitelistdialog.h \
     $$PWD/src/satellitepropertiesdialog.h \
     $$PWD/src/startupmeasurement.h \
+    $$PWD/src/tilepropertiesdialog.h \
     $$PWD/src/timebar.h \
     $$PWD/src/timemodebox.h \
     $$PWD/src/userguide.h \
@@ -130,6 +131,7 @@ SOURCES += \
     $$PWD/src/satellitelistdialog.cpp \
     $$PWD/src/satellitepropertiesdialog.cpp \
     $$PWD/src/startupmeasurement.cpp \
+    $$PWD/src/tilepropertiesdialog.cpp \
     $$PWD/src/timebar.cpp \
     $$PWD/src/timemodebox.cpp \
     $$PWD/src/userguide.cpp \

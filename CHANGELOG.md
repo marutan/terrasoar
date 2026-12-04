@@ -7,6 +7,14 @@ All notable changes to Terra Soar. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Imagery and terrain layers have **Properties…** in their right-click
+  menu in the layer list: their name (and an imagery layer's opacity),
+  and where their tiles come from (the service, its address, layers and
+  format, a terrain service's encoding and height reference, the file or
+  pack, the credit, and any problem).
+
 ## [0.0.8] – 2026-12-03
 
 ### Added

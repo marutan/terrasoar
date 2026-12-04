@@ -5389,6 +5389,165 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         </message>
     </context>
     <context>
+        <name>ts::TilePropertiesDialog</name>
+        <message>
+            <source>Properties of %1</source>
+            <translation>Properties of %1</translation>
+        </message>
+        <message>
+            <source>&amp;Name:</source>
+            <translation>&amp;Name:</translation>
+        </message>
+        <message>
+            <source>The layer's name in the layer list</source>
+            <translation>The layer's name in the layer list</translation>
+        </message>
+        <message>
+            <source>&amp;Opacity:</source>
+            <translation>&amp;Opacity:</translation>
+        </message>
+        <message>
+            <source> %</source>
+            <translation> %</translation>
+        </message>
+        <message>
+            <source>How much the layer covers what is below it: 0 % hides it, 100 % covers it</source>
+            <translation>How much the layer covers what is below it: 0 % hides it, 100 % covers it</translation>
+        </message>
+        <message>
+            <source>Source</source>
+            <translation>Source</translation>
+        </message>
+        <message>
+            <source>Type:</source>
+            <translation>Type:</translation>
+        </message>
+        <message>
+            <source>Address:</source>
+            <translation>Address:</translation>
+        </message>
+        <message>
+            <source>Format:</source>
+            <translation>Format:</translation>
+        </message>
+        <message>
+            <source>Projection:</source>
+            <translation>Projection:</translation>
+        </message>
+        <message>
+            <source>WMS service</source>
+            <translation>WMS service</translation>
+        </message>
+        <message>
+            <source>Layers:</source>
+            <translation>Layers:</translation>
+        </message>
+        <message>
+            <source>WMTS service</source>
+            <translation>WMTS service</translation>
+        </message>
+        <message>
+            <source>Layer:</source>
+            <translation>Layer:</translation>
+        </message>
+        <message>
+            <source>TMS tile service</source>
+            <translation>TMS tile service</translation>
+        </message>
+        <message>
+            <source>XYZ tile service</source>
+            <translation>XYZ tile service</translation>
+        </message>
+        <message>
+            <source>Zoom levels:</source>
+            <translation>Zoom levels:</translation>
+        </message>
+        <message>
+            <source>%1 to %2</source>
+            <translation>%1 to %2</translation>
+        </message>
+        <message>
+            <source>Imagery file</source>
+            <translation>Imagery file</translation>
+        </message>
+        <message>
+            <source>KML ground overlay</source>
+            <translation>KML ground overlay</translation>
+        </message>
+        <message>
+            <source>File:</source>
+            <translation>File:</translation>
+        </message>
+        <message>
+            <source>Data pack</source>
+            <translation>Data pack</translation>
+        </message>
+        <message>
+            <source>Dataset:</source>
+            <translation>Dataset:</translation>
+        </message>
+        <message>
+            <source>Solid colour</source>
+            <translation>Solid colour</translation>
+        </message>
+        <message>
+            <source>Colour:</source>
+            <translation>Colour:</translation>
+        </message>
+        <message>
+            <source>Test pattern</source>
+            <translation>Test pattern</translation>
+        </message>
+        <message>
+            <source>Credit:</source>
+            <translation>Credit:</translation>
+        </message>
+        <message>
+            <source>Problem:</source>
+            <translation>Problem:</translation>
+        </message>
+        <message>
+            <source>Sea level, EGM2008</source>
+            <translation>Sea level, EGM2008</translation>
+        </message>
+        <message>
+            <source>Sea level, EGM96</source>
+            <translation>Sea level, EGM96</translation>
+        </message>
+        <message>
+            <source>WGS 84 ellipsoid</source>
+            <translation>WGS 84 ellipsoid</translation>
+        </message>
+        <message>
+            <source>Sea level, %1</source>
+            <translation>Sea level, %1</translation>
+        </message>
+        <message>
+            <source>Heights from:</source>
+            <translation>Heights from:</translation>
+        </message>
+        <message>
+            <source>Web terrain tiles</source>
+            <translation>Web terrain tiles</translation>
+        </message>
+        <message>
+            <source>Encoding:</source>
+            <translation>Encoding:</translation>
+        </message>
+        <message>
+            <source>Terrain-RGB</source>
+            <translation>Terrain-RGB</translation>
+        </message>
+        <message>
+            <source>Terrarium</source>
+            <translation>Terrarium</translation>
+        </message>
+        <message>
+            <source>Elevation file</source>
+            <translation>Elevation file</translation>
+        </message>
+    </context>
+    <context>
         <name>ts::TimeBar</name>
         <message>
             <source>Time</source>
