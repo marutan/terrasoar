@@ -102,6 +102,7 @@
 #include "packmanagerdialog.h"
 #include "projectionsettingsdialog.h"
 #include "satellitelayers.h"
+#include "tilepropertiesdialog.h"
 #include "timebar.h"
 #include "ts/adsb/adsbreaders.h"
 #include "ts/ais/aisreaders.h"
@@ -2614,6 +2615,50 @@ void MainWindow::showNightProperties(const QString& nodeId)
   m_layers->setLayerDefinition(index, definition);
 }
 
+bool MainWindow::isTileLayer(const QString& nodeId) const
+{
+  const QModelIndex index = m_layers->indexOfId(nodeId);
+  if (!index.isValid() ||
+      m_layers->data(index, LayerTreeModel::IsCollectionRole).toBool()) {
+    return false;
+  }
+  const LayerType type = m_layers->layerDefinition(index).type;
+  return type == LayerType::Imagery || type == LayerType::Elevation;
+}
+
+void MainWindow::showTileProperties(const QString& nodeId)
+{
+  const QModelIndex index = m_layers->indexOfId(nodeId);
+  if (!isTileLayer(nodeId)) {
+    return;
+  }
+  TileProperties properties;
+  properties.name = m_layers->data(index).toString();
+  properties.opacity =
+      m_layers->data(index, LayerTreeModel::OpacityRole).toDouble();
+  properties.definition = m_layers->layerDefinition(index);
+  properties.attribution =
+      m_registry->attribution(properties.definition.source);
+  properties.status =
+      m_layers->data(index, LayerTreeModel::StatusMessageRole).toString();
+  TilePropertiesDialog dialog(properties, this);
+  if (dialog.exec() != QDialog::Accepted) {
+    return;
+  }
+  // The tree may have changed while the dialog was open.
+  const QModelIndex now = m_layers->indexOfId(nodeId);
+  if (!now.isValid()) {
+    return;
+  }
+  if (dialog.name() != properties.name) {
+    m_layers->setData(now, dialog.name(), Qt::EditRole);
+  }
+  if (properties.definition.type == LayerType::Imagery &&
+      dialog.opacity() != properties.opacity) {
+    m_layers->setData(now, dialog.opacity(), LayerTreeModel::OpacityRole);
+  }
+}
+
 std::vector<QAction*> MainWindow::nodeActions(const QModelIndex& index,
                                               QObject* parent)
 {
@@ -2654,6 +2699,12 @@ std::vector<QAction*> MainWindow::nodeActions(const QModelIndex& index,
     properties->setObjectName(QStringLiteral("kmlEntryPropertiesAction"));
     connect(properties, &QAction::triggered, this,
             [this, id]() { showKmlEntryProperties(id); });
+    actions.push_back(properties);
+  } else if (isTileLayer(id)) {
+    QAction* properties = new QAction(tr("Properties…"), parent);
+    properties->setObjectName(QStringLiteral("tilePropertiesAction"));
+    connect(properties, &QAction::triggered, this,
+            [this, id]() { showTileProperties(id); });
     actions.push_back(properties);
   }
   if (m_kmlNodes.count(id) != 0 && kmlKeyOf(id).isEmpty()) {

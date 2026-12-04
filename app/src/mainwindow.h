@@ -747,6 +747,10 @@ private:
   void showVectorProperties(const QString& nodeId);
   bool isNightLayer(const QString& nodeId) const;
   void showNightProperties(const QString& nodeId);
+  /** True for an imagery or terrain layer (not a collection). */
+  bool isTileLayer(const QString& nodeId) const;
+  /** Lets the user change a tile layer's name (and imagery's opacity). */
+  void showTileProperties(const QString& nodeId);
   bool showBalloonAt(LonLat point, double degreesPerPixel);
   std::vector<FeatureInfoLocal> localFeatureInfo(const LayerStack& stack,
                                                  LonLat point,

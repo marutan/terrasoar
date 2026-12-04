@@ -45,6 +45,7 @@
 #include <QFontMetrics>
 #include <QImage>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
@@ -129,10 +130,12 @@
 #include "satellitelistdialog.h"
 #include "satellitepropertiesdialog.h"
 #include "themecolours.h"
+#include "tilepropertiesdialog.h"
 #include "timebar.h"
 #include "timemodebox.h"
 #include "ts/adsb/aircraftlayer.h"
 #include "ts/ais/vessellayer.h"
+#include "ts/elevation/webterrainprovider.h"
 #include "ts/globe/layerstackdraws.h"
 #include "ts/i18n/pseudotranslator.h"
 #include "ts/kml/kmledit.h"
@@ -160,6 +163,7 @@
 #include "ts/wms/wmscapabilities.h"
 #include "ts/wms/wmsimageryprovider.h"
 #include "ts/wms/wmssource.h"
+#include "ts/xyz/xyzsource.h"
 #include "userguide.h"
 #include "vectorpropertiesdialog.h"
 #include "vessellayers.h"
@@ -6844,6 +6848,218 @@ private slots:
     }
     buttons->button(QDialogButtonBox::RestoreDefaults)->click();
     QCOMPARE(dialog.opacity(), 0.6);
+  }
+
+  void tileLayerProperties()
+  {
+    // An imagery layer's menu has Properties…: its name and opacity can be
+    // changed there, and where its tiles come from is shown.
+    ts::MainWindow window;
+    ts::LayerTreeModel* model = window.layerModel();
+    ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();
+    if (dock == nullptr) {
+      QFAIL("no layer dock");
+    }
+    ts::XyzSource xyz;
+    xyz.urlTemplate = QStringLiteral("https://tiles.invalid/{z}/{x}/{y}.png");
+    xyz.title = QStringLiteral("Test tiles");
+    xyz.attribution = QStringLiteral("Test credit");
+    xyz.maximumZoom = 17;
+    ts::LayerDefinition definition;
+    definition.id = QStringLiteral("xyz:test-tiles");
+    definition.origin = ts::LayerOrigin::Catalogue;
+    definition.type = ts::LayerType::Imagery;
+    definition.name = xyz.title;
+    definition.source = xyz.toJson();
+    const QString nodeId =
+        model->data(model->addLayer(definition), ts::LayerTreeModel::NodeIdRole)
+            .toString();
+    const std::function<bool(
+        const std::function<void(ts::TilePropertiesDialog&)>&)>
+        properties =
+            [&](const std::function<void(ts::TilePropertiesDialog&)>& edit) {
+              QMenu* menu = dock->contextMenu(model->indexOfId(nodeId));
+              QAction* action =
+                  menu == nullptr ? nullptr
+                                  : menu->findChild<QAction*>(
+                                        QStringLiteral("tilePropertiesAction"));
+              if (action == nullptr) {
+                return false;
+              }
+              QTimer::singleShot(0, &window, [&edit]() {
+                for (QWidget* widget : QApplication::topLevelWidgets()) {
+                  if (ts::TilePropertiesDialog* dialog =
+                          qobject_cast<ts::TilePropertiesDialog*>(widget)) {
+                    edit(*dialog);
+                  }
+                }
+              });
+              action->trigger();
+              return true;
+            };
+    // What it shows; Cancel changes nothing.
+    QVERIFY(properties([](ts::TilePropertiesDialog& dialog) {
+      QCOMPARE(dialog.nameBox()->text(), QStringLiteral("Test tiles"));
+      QCOMPARE(dialog.opacityBox()->value(), 100);
+      QCOMPARE(dialog.sourceValue(QStringLiteral("type")),
+               QStringLiteral("XYZ tile service"));
+      QCOMPARE(dialog.sourceValue(QStringLiteral("address")),
+               QStringLiteral("https://tiles.invalid/{z}/{x}/{y}.png"));
+      QCOMPARE(dialog.sourceValue(QStringLiteral("zoom")),
+               QStringLiteral("0 to 17"));
+      QCOMPARE(dialog.sourceValue(QStringLiteral("credit")),
+               QStringLiteral("Test credit"));
+      QVERIFY(dialog.sourceValue(QStringLiteral("file")).isEmpty());
+      dialog.nameBox()->setText(QStringLiteral("Changed"));
+      dialog.reject();
+    }));
+    QModelIndex index = model->indexOfId(nodeId);
+    QCOMPARE(model->data(index).toString(), QStringLiteral("Test tiles"));
+    // OK keeps the new name and opacity; an empty name keeps the old one.
+    QVERIFY(properties([](ts::TilePropertiesDialog& dialog) {
+      dialog.nameBox()->setText(QStringLiteral("  My tiles "));
+      dialog.opacityBox()->setValue(40);
+      const QString shots = qEnvironmentVariable("TS_UI_SCREENSHOTS");
+      if (!shots.isEmpty()) {
+        dialog.grab().save(
+            QDir(shots).filePath(QStringLiteral("tile-properties.png")));
+      }
+      dialog.accept();
+    }));
+    index = model->indexOfId(nodeId);
+    QCOMPARE(model->data(index).toString(), QStringLiteral("My tiles"));
+    QCOMPARE(model->data(index, ts::LayerTreeModel::OpacityRole).toDouble(),
+             0.4);
+    QVERIFY(properties([](ts::TilePropertiesDialog& dialog) {
+      dialog.nameBox()->clear();
+      dialog.accept();
+    }));
+    QCOMPARE(model->data(model->indexOfId(nodeId)).toString(),
+             QStringLiteral("My tiles"));
+    // Built-in imagery and terrain have it too; vector layers and
+    // collections do not.
+    for (int32_t row = 0; row < model->rowCount(); ++row) {
+      const QModelIndex other = model->index(row, 0);
+      QMenu* menu = dock->contextMenu(other);
+      const bool offered =
+          menu != nullptr &&
+          menu->findChild<QAction*>(QStringLiteral("tilePropertiesAction")) !=
+              nullptr;
+      const ts::LayerType type = model->layerDefinition(other).type;
+      const bool tiles =
+          !model->data(other, ts::LayerTreeModel::IsCollectionRole).toBool() &&
+          (type == ts::LayerType::Imagery || type == ts::LayerType::Elevation);
+      QCOMPARE(offered, tiles);
+    }
+    // A pack layer and a file say where they come from.
+    ts::LayerDefinition pack = definition;
+    pack.source =
+        QJsonObject{{QStringLiteral("kind"), QStringLiteral("basepack")},
+                    {QStringLiteral("dataset"), QStringLiteral("bluemarble")}};
+    ts::TilePropertiesDialog packDialog(
+        ts::TileProperties{QStringLiteral("P"), 1.0, pack, QString(),
+                           QStringLiteral("Broken")},
+        nullptr);
+    QCOMPARE(packDialog.sourceValue(QStringLiteral("type")),
+             QStringLiteral("Data pack"));
+    QCOMPARE(packDialog.sourceValue(QStringLiteral("dataset")),
+             QStringLiteral("bluemarble"));
+    QCOMPARE(packDialog.sourceValue(QStringLiteral("status")),
+             QStringLiteral("Broken"));
+    QVERIFY(packDialog.sourceValue(QStringLiteral("credit")).isEmpty());
+    QVERIFY(packDialog.opacityBox()->isVisibleTo(&packDialog));
+  }
+
+  void terrainLayerProperties()
+  {
+    // A terrain layer's Properties…: its name, and where its heights come
+    // from; no opacity (terrain is not faded).
+    ts::MainWindow window;
+    ts::LayerTreeModel* model = window.layerModel();
+    ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();
+    if (dock == nullptr) {
+      QFAIL("no layer dock");
+    }
+    ts::WebTerrainSource web;
+    web.urlTemplate = QStringLiteral("https://heights.invalid/{z}/{x}/{y}.png");
+    web.encoding = ts::TerrainEncoding::TerrainRgb;
+    web.maximumZoom = 14;
+    web.verticalDatum = QStringLiteral("ellipsoid");
+    ts::LayerDefinition definition;
+    definition.id = QStringLiteral("web:test-heights");
+    definition.type = ts::LayerType::Elevation;
+    definition.name = QStringLiteral("Test heights");
+    definition.source = web.toJson();
+    const QString nodeId =
+        model->data(model->addLayer(definition), ts::LayerTreeModel::NodeIdRole)
+            .toString();
+    QMenu* menu = dock->contextMenu(model->indexOfId(nodeId));
+    QAction* action =
+        menu == nullptr
+            ? nullptr
+            : menu->findChild<QAction*>(QStringLiteral("tilePropertiesAction"));
+    if (action == nullptr) {
+      QFAIL("no Properties…");
+    }
+    QTimer::singleShot(0, &window, []() {
+      for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (ts::TilePropertiesDialog* dialog =
+                qobject_cast<ts::TilePropertiesDialog*>(widget)) {
+          QVERIFY(!dialog->opacityBox()->isVisibleTo(dialog));
+          QCOMPARE(dialog->sourceValue(QStringLiteral("type")),
+                   QStringLiteral("Web terrain tiles"));
+          QCOMPARE(dialog->sourceValue(QStringLiteral("address")),
+                   QStringLiteral("https://heights.invalid/{z}/{x}/{y}.png"));
+          QCOMPARE(dialog->sourceValue(QStringLiteral("encoding")),
+                   QStringLiteral("Terrain-RGB"));
+          QCOMPARE(dialog->sourceValue(QStringLiteral("zoom")),
+                   QStringLiteral("0 to 14"));
+          QCOMPARE(dialog->sourceValue(QStringLiteral("datum")),
+                   QStringLiteral("WGS 84 ellipsoid"));
+          QVERIFY(dialog->sourceValue(QStringLiteral("format")).isEmpty());
+          dialog->nameBox()->setText(QStringLiteral("My heights"));
+          const QString shots = qEnvironmentVariable("TS_UI_SCREENSHOTS");
+          if (!shots.isEmpty()) {
+            dialog->grab().save(
+                QDir(shots).filePath(QStringLiteral("terrain-properties.png")));
+          }
+          dialog->accept();
+        }
+      }
+    });
+    action->trigger();
+    const QModelIndex index = model->indexOfId(nodeId);
+    QCOMPARE(model->data(index).toString(), QStringLiteral("My heights"));
+    QCOMPARE(model->data(index, ts::LayerTreeModel::OpacityRole).toDouble(),
+             1.0);
+    // An elevation file and the built-in terrain.
+    ts::LayerDefinition file = definition;
+    file.source =
+        QJsonObject{{QStringLiteral("kind"), QStringLiteral("file")},
+                    {QStringLiteral("path"), QStringLiteral("/data/dem.tif")},
+                    {QStringLiteral("verticalDatum"), QStringLiteral("egm96")}};
+    ts::TilePropertiesDialog fileDialog(ts::TileProperties{QStringLiteral("F"),
+                                                           1.0, file, QString(),
+                                                           QString()},
+                                        nullptr);
+    QCOMPARE(fileDialog.sourceValue(QStringLiteral("type")),
+             QStringLiteral("Elevation file"));
+    QCOMPARE(fileDialog.sourceValue(QStringLiteral("file")),
+             QDir::toNativeSeparators(QStringLiteral("/data/dem.tif")));
+    QCOMPARE(fileDialog.sourceValue(QStringLiteral("datum")),
+             QStringLiteral("Sea level, EGM96"));
+    for (const ts::LayerDefinition& builtin : ts::builtinLayerDefinitions()) {
+      if (builtin.type != ts::LayerType::Elevation) {
+        continue;
+      }
+      ts::TilePropertiesDialog builtinDialog(
+          ts::TileProperties{builtin.name, 1.0, builtin, QString(), QString()},
+          nullptr);
+      QCOMPARE(builtinDialog.sourceValue(QStringLiteral("type")),
+               QStringLiteral("Data pack"));
+      QCOMPARE(builtinDialog.sourceValue(QStringLiteral("dataset")),
+               QStringLiteral("elevation"));
+    }
   }
 
   void trackLabelTextSize()

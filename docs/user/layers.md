@@ -78,6 +78,21 @@ icons, labels, lines, areas, shapes above the ground and pictures.
 **Remove** deletes the selected entry (not its data: a WMS layer's saved
 tiles stay until you clear them).
 
+## Imagery and terrain layer properties
+
+Right-click an imagery layer (a WMS, WMTS or XYZ service, an imagery
+file, a pack's imagery such as Blue Marble, or a solid colour) and choose
+**Properties…** to change its **name** and **opacity** in one place. The
+dialog also shows where its tiles come from: the kind of service, its
+address, layers and format, the file or the pack's dataset, whom to
+credit, and what is wrong if the layer cannot be drawn. Those are there
+to read and copy; to use another service or layer, add it again.
+
+Terrain layers (the built-in Terrain, web terrain and elevation files)
+have **Properties…** too: their name, and where their heights come from,
+with a web service's encoding and zoom levels and what the heights are
+measured from (sea level or the ellipsoid). Terrain has no opacity.
+
 ## Time
 
 Some layers show a different picture for each time: daily satellite
