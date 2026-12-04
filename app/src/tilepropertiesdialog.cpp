@@ -49,9 +49,14 @@ QString joined(const QJsonValue& value)
 {
   QStringList parts;
   const QJsonArray array = value.toArray();
-  for (const auto& part : array) {
-    if (!part.toString().isEmpty()) {
-      parts.append(part.toString());
+  // An index loop: QJsonArray's iterator yields QJsonValueConstRef on
+  // Qt 6 and QJsonValue on Qt 5, so no range-for spelling suits both
+  // (clang-tidy wants no conversion, clazy a reference).
+  // NOLINTNEXTLINE(modernize-loop-convert)
+  for (int32_t i = 0; i < array.size(); ++i) {
+    const QString part = array.at(i).toString();
+    if (!part.isEmpty()) {
+      parts.append(part);
     }
   }
   return parts.join(QStringLiteral(", "));
