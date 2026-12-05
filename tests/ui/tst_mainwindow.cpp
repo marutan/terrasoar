@@ -916,9 +916,13 @@ private:
     QVERIFY(model->moveNode(layer, folder, 0));
     QVERIFY(QFileInfo::exists(
         project.filePath(QStringLiteral("data/New Folder/map.png"))));
-    QFile saved(window->projectPath());
-    QVERIFY(saved.open(QIODevice::ReadOnly));
-    QVERIFY(saved.readAll().contains("\"data/New Folder/map.png\""));
+    {
+      // Closed before the project is saved again: Windows won't replace a
+      // file that is open.
+      QFile saved(window->projectPath());
+      QVERIFY(saved.open(QIODevice::ReadOnly));
+      QVERIFY(saved.readAll().contains("\"data/New Folder/map.png\""));
+    }
     // The folder saved as a project of its own: what is in it and its
     // data; this project stays open.
     const QString folderId =
