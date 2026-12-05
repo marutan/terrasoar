@@ -750,36 +750,32 @@ private slots:
 
   void projectVersions()
   {
-    // Every earlier format version keeps loading: each has a fixture.
+    // Version 3 projects load; the single-file projects of versions 1 and
+    // 2 (absolute paths, no data of their own) are refused.
+    QCOMPARE(ts::projectFormatVersion, 3);
     QString error;
-    const std::optional<ts::Project> v1 =
-        ts::loadProject(dataPath("projects/v1-basic.terrasoar"), &error);
-    if (!v1) {
+    const std::optional<ts::Project> v3 =
+        ts::loadProject(dataPath("projects/v3-map/v3-map.terrasoar"), &error);
+    if (!v3) {
       QFAIL(qPrintable(error));
     }
+    QCOMPARE(v3->name, QStringLiteral("Map test"));
+    QVERIFY(v3->mapView);
+    QCOMPARE(v3->projection, QStringLiteral("miller"));
+    QCOMPARE(v3->camera.targetLatDeg, 48.0);
     ts::LayerTreeModel model;
-    QVERIFY2(model.fromJson(v1->layers, &error), qPrintable(error));
+    QVERIFY2(model.fromJson(v3->layers, &error), qPrintable(error));
     QCOMPARE(model.rowCount(), 2);
-    QCOMPARE(v1->camera.targetLatDeg, 48.0);
     QVERIFY(!model.layerStack().imagery.empty());
-    // Version 1 had no view: it was always the globe.
-    QVERIFY(!v1->mapView);
-    QCOMPARE(v1->projection, QStringLiteral("mercator"));
-    // Version 2 added the view (globe or map) and the map's projection.
-    QCOMPARE(ts::projectFormatVersion, 2);
-    const std::optional<ts::Project> v2 =
-        ts::loadProject(dataPath("projects/v2-map.terrasoar"), &error);
-    if (!v2) {
-      QFAIL(qPrintable(error));
+    for (const char* old :
+         {"projects/v1-basic.terrasoar", "projects/v2-map.terrasoar"}) {
+      error.clear();
+      QVERIFY(!ts::loadProject(dataPath(old), &error));
+      QVERIFY2(error.contains(QStringLiteral("0.0.9")), qPrintable(error));
     }
-    QVERIFY(v2->mapView);
-    QCOMPARE(v2->projection, QStringLiteral("miller"));
-    QCOMPARE(v2->camera.targetLatDeg, 48.0);
-    QVERIFY2(model.fromJson(v2->layers, &error), qPrintable(error));
-    QCOMPARE(model.rowCount(), 2);
     // A view that is missing or damaged falls back to the globe.
     const std::optional<ts::Project> noView = ts::projectFromJson(
-        "{\"format\": \"terrasoar-project\", \"version\": 2, "
+        "{\"format\": \"terrasoar-project\", \"version\": 3, "
         "\"view\": 7}",
         &error);
     if (!noView) {
@@ -787,6 +783,19 @@ private slots:
     }
     QVERIFY(!noView->mapView);
     QCOMPARE(noView->projection, QStringLiteral("mercator"));
+    QVERIFY(noView->name.isEmpty());
+    // The name and the project entry's state round-trip.
+    ts::Project named;
+    named.name = QStringLiteral("Survey \u00e9t\u00e9");
+    named.root.insert(QStringLiteral("visible"), false);
+    named.root.insert(QStringLiteral("opacity"), 0.5);
+    const std::optional<ts::Project> back =
+        ts::projectFromJson(ts::projectToJson(named), &error);
+    if (!back) {
+      QFAIL(qPrintable(error));
+    }
+    QCOMPARE(back->name, named.name);
+    QCOMPARE(back->root, named.root);
     // A newer format, or something that isn't a project, is refused.
     QJsonObject newer;
     newer.insert(QStringLiteral("format"), QStringLiteral("terrasoar-project"));

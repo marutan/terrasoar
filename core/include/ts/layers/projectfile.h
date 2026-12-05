@@ -31,6 +31,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QString>
 
 #include "ts/camera/camera.h"
@@ -60,6 +61,11 @@ struct ClockState {
 
 /** The content of a project file. */
 struct Project {
+  /**
+   * The project's name, shown at the top of the layer tree (key `name`).
+   * It need not match the project's folder or file name.
+   */
+  QString name;
   /** Where the camera was. */
   CameraPose camera;
   /** True if the view was the flat map, false for the globe. */
@@ -83,7 +89,12 @@ struct Project {
    * ran, which open paused at time.
    */
   std::optional<ClockState> clock;
-  /** The layer tree (LayerTreeModel::toJson()). */
+  /**
+   * The project entry's own state (key `root`): `visible`, `opacity` and
+   * `compositeAsGroup`, as a collection has. Empty for the defaults.
+   */
+  QJsonObject root;
+  /** The layer tree below the project entry (LayerTreeModel::toJson()). */
   QJsonArray layers;
   /**
    * The KML documents in the layer tree (key `kml`), each an object with
@@ -98,10 +109,14 @@ struct Project {
 inline constexpr const char* projectFormatName = "terrasoar-project";
 
 /**
- * Version of the project file format this build writes. Files of this
- * and every earlier version load; earlier ones are migrated on load.
+ * Version of the project file format this build writes and reads.
+ * Version 3 made a project a folder that holds its own data; files of
+ * earlier versions (single files with absolute paths) are refused.
  */
-inline constexpr int32_t projectFormatVersion = 2;
+inline constexpr int32_t projectFormatVersion = 3;
+
+/** The file name suffix of project files, without the dot. */
+inline constexpr const char* projectFileSuffix = "terrasoar";
 
 /**
  * Returns @p project as an indented JSON document. The output is

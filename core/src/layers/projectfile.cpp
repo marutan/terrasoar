@@ -72,23 +72,6 @@ CameraPose cameraFromJson(const QJsonObject& json)
   return pose;
 }
 
-/**
- * Brings a document of an earlier version up to the current one. Each
- * format change adds a step here and a fixture of the old version to
- * tests/data/projects, which the tests keep loading.
- */
-QJsonObject migrate(QJsonObject document, int32_t fromVersion)
-{
-  if (fromVersion < 2) {
-    // Version 2 added the view: before it there was only the globe.
-    QJsonObject view;
-    view.insert(QStringLiteral("mode"), QStringLiteral("globe"));
-    view.insert(QStringLiteral("projection"), QStringLiteral("mercator"));
-    document.insert(QStringLiteral("view"), view);
-  }
-  return document;
-}
-
 } // namespace
 
 QByteArray projectToJson(const Project& project)
@@ -96,6 +79,7 @@ QByteArray projectToJson(const Project& project)
   QJsonObject document;
   document.insert(QStringLiteral("format"), QLatin1String(projectFormatName));
   document.insert(QStringLiteral("version"), projectFormatVersion);
+  document.insert(QStringLiteral("name"), project.name);
   document.insert(QStringLiteral("camera"), cameraToJson(project.camera));
   QJsonObject view;
   view.insert(QStringLiteral("mode"), project.mapView
@@ -123,6 +107,9 @@ QByteArray projectToJson(const Project& project)
     view.insert(QStringLiteral("clock"), clock);
   }
   document.insert(QStringLiteral("view"), view);
+  if (!project.root.isEmpty()) {
+    document.insert(QStringLiteral("root"), project.root);
+  }
   document.insert(QStringLiteral("layers"), project.layers);
   if (!project.kml.isEmpty()) {
     document.insert(QStringLiteral("kml"), project.kml);
@@ -141,7 +128,7 @@ std::optional<Project> projectFromJson(const QByteArray& json,
                            "ts::ProjectFile", "The file is not valid JSON: %1")
                            .arg(parseError.errorString()));
   }
-  QJsonObject object = document.object();
+  const QJsonObject object = document.object();
   if (object.value(QStringLiteral("format")).toString() !=
       QLatin1String(projectFormatName)) {
     return failProject(
@@ -164,8 +151,16 @@ std::optional<Project> projectFromJson(const QByteArray& json,
             .arg(version)
             .arg(projectFormatVersion));
   }
-  object = migrate(object, version);
+  if (version < projectFormatVersion) {
+    return failProject(
+        errorString,
+        QCoreApplication::translate(
+            "ts::ProjectFile",
+            "This project was made by Terra Soar 0.0.9 or earlier and can "
+            "no longer be opened."));
+  }
   Project project;
+  project.name = object.value(QStringLiteral("name")).toString();
   project.camera =
       cameraFromJson(object.value(QStringLiteral("camera")).toObject());
   const QJsonObject view = object.value(QStringLiteral("view")).toObject();
@@ -196,6 +191,7 @@ std::optional<Project> projectFromJson(const QByteArray& json,
     state.rate = rate != 0.0 && std::isfinite(rate) ? rate : 1.0;
     project.clock = state;
   }
+  project.root = object.value(QStringLiteral("root")).toObject();
   project.layers = object.value(QStringLiteral("layers")).toArray();
   project.kml = object.value(QStringLiteral("kml")).toArray();
   return project;

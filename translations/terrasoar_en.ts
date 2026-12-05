@@ -4598,6 +4598,105 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <source>Could not read %1: %2</source>
             <translation>Could not read %1: %2</translation>
         </message>
+        <message>
+            <source>This project was made by Terra Soar 0.0.9 or earlier and can no longer be opened.</source>
+            <translation>This project was made by Terra Soar 0.0.9 or earlier and can no longer be opened.</translation>
+        </message>
+    </context>
+    <context>
+        <name>ts::ProjectStore</name>
+        <message>
+            <source>There is nothing to copy.</source>
+            <translation>There is nothing to copy.</translation>
+        </message>
+        <message>
+            <source>Could not make the folder %1.</source>
+            <translation>Could not make the folder %1.</translation>
+        </message>
+        <message>
+            <source>Could not read %1: %2</source>
+            <translation>Could not read %1: %2</translation>
+        </message>
+        <message>
+            <source>Could not write in %1.</source>
+            <translation>Could not write in %1.</translation>
+        </message>
+        <message>
+            <source>Could not copy %1: %2</source>
+            <translation>Could not copy %1: %2</translation>
+        </message>
+        <message>
+            <source>The copy was cancelled.</source>
+            <translation>The copy was cancelled.</translation>
+        </message>
+        <message>
+            <source>Could not make %1.</source>
+            <translation>Could not make %1.</translation>
+        </message>
+        <message>
+            <source>A project can't be made inside another project (%1).</source>
+            <translation>A project can't be made inside another project (%1).</translation>
+        </message>
+        <message>
+            <source>The folder %1 already exists and isn't empty.</source>
+            <translation>The folder %1 already exists and isn't empty.</translation>
+        </message>
+        <message>
+            <source>There is no project file %1.</source>
+            <translation>There is no project file %1.</translation>
+        </message>
+        <message>
+            <source>The project is open in another program (%1, process %2 on %3).</source>
+            <translation>The project is open in another program (%1, process %2 on %3).</translation>
+        </message>
+        <message>
+            <source>unknown</source>
+            <translation>unknown</translation>
+        </message>
+        <message>
+            <source>Could not lock the project in %1.</source>
+            <translation>Could not lock the project in %1.</translation>
+        </message>
+        <message>
+            <source>No project is open.</source>
+            <translation>No project is open.</translation>
+        </message>
+        <message>
+            <source>Could not make a folder in %1.</source>
+            <translation>Could not make a folder in %1.</translation>
+        </message>
+        <message>
+            <source>%1 is not in the project.</source>
+            <translation>%1 is not in the project.</translation>
+        </message>
+        <message>
+            <source>A folder can't be moved into itself.</source>
+            <translation>A folder can't be moved into itself.</translation>
+        </message>
+        <message>
+            <source>Could not move %1 to %2.</source>
+            <translation>Could not move %1 to %2.</translation>
+        </message>
+        <message>
+            <source>Could not move %1 to the trash.</source>
+            <translation>Could not move %1 to the trash.</translation>
+        </message>
+        <message>
+            <source>Could not copy %1.</source>
+            <translation>Could not copy %1.</translation>
+        </message>
+        <message>
+            <source>Could not make the backup %1.</source>
+            <translation>Could not make the backup %1.</translation>
+        </message>
+        <message>
+            <source>There is no backup %1.</source>
+            <translation>There is no backup %1.</translation>
+        </message>
+        <message>
+            <source>Could not write %1: %2</source>
+            <translation>Could not write %1: %2</translation>
+        </message>
     </context>
     <context>
         <name>ts::Projection</name>

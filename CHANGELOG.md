@@ -7,6 +7,11 @@ All notable changes to Terra Soar. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Projects are now folders that hold their own data (format version 3).
+  Projects saved by Terra Soar 0.0.9 and earlier can no longer be opened.
+
 ## [0.0.9] – 2026-12-04
 
 ### Added

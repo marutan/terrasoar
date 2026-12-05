@@ -105,12 +105,15 @@ self-contained.
 
 ## Project files
 
-A project (`*.terrasoar`) is an indented JSON document:
+A project is a folder holding its project file (`<name>.terrasoar`) and
+the data it owns; [projects.md](projects.md) describes the folder. The
+project file is an indented JSON document:
 
 ```json
 {
   "format": "terrasoar-project",
-  "version": 2,
+  "version": 3,
+  "name": "Survey",
   "camera": { "targetLatDeg": 48, "targetLonDeg": 10, "rangeM": 2500000,
               "headingDeg": 10, "tiltDeg": 35 },
   "view": { "mode": "globe", "projection": "mercator" },
@@ -165,15 +168,17 @@ A project (`*.terrasoar`) is an indented JSON document:
 
 ### Versions
 
-- `version` is the format version, `ts::projectFormatVersion` (2).
-  Version 2 added `view`; a version 1 file opens as the globe with
-  Mercator ready for the map.
+- `version` is the format version, `ts::projectFormatVersion` (3).
+  Version 2 added `view`. Version 3 made a project a folder that owns its
+  data, with `name` and `root` (the project entry's own `visible`,
+  `opacity` and `compositeAsGroup`) and paths relative to the folder.
 - A file of a **newer** version is refused ("saved by a newer version of
   the program"), never half-read.
-- Files of **every earlier** version must keep loading. A change to the
-  format increments the version, adds a step to `migrate()` in
-  `projectfile.cpp`, and adds a fixture of the old version to
-  `tests/data/projects/`. `tests/layers` loads every fixture there:
-  `v1-basic.terrasoar`, `v2-map.terrasoar`.
+- Files of versions 1 and 2 (single files naming data anywhere by its
+  absolute path, saved by Terra Soar 0.0.9 and earlier) are refused: "This
+  project was made by Terra Soar 0.0.9 or earlier and can no longer be
+  opened." `tests/layers` and `tests/project` check this with the
+  fixtures `v1-basic.terrasoar` and `v2-map.terrasoar`; `v3-map/` is the
+  current format.
 - Optional members may be added without a new version as long as older
   files load with the right defaults.
