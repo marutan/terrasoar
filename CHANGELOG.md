@@ -31,6 +31,11 @@ All notable changes to Terra Soar. The format follows
   just change a document. **Save KML Document** and **Save KML Document
   As…** are now **Export KML or KMZ…**. Removing a document's entry
   moves its folder to the project's trash.
+- Imagery, elevation, satellite, ADS-B and AIS files added to a project
+  are copied into it or linked where they are, as you choose (copied
+  in the background; larger than 1 GB, Link is suggested). **Open KML or
+  KMZ…**, **Add Imagery File…** and **Add Elevation File…** are now
+  **Import…**. Data in the project is saved relative to its folder.
 - A KML file's entry has a pin and a grey **KML** after its name. Nothing
   else can go inside a KML file: with one of its entries selected, new
   layers, folders, KML files, satellites, ships and aircraft go just

@@ -24,6 +24,7 @@
 #include <cstdint>
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonObject>
 #include <QStringList>
@@ -57,16 +58,23 @@ bool isOwnData(const QString& path)
                          QLatin1Char('/'));
 }
 
-/** The layer file of @p index in the project's data; empty if none. */
-QString ownFile(const LayerTreeModel& model, const QModelIndex& index)
+/**
+ * The layer file of @p index in the project's data, relative to the
+ * project folder (the tree may give it either way); empty if none.
+ */
+QString ownFile(const LayerTreeModel& model, const QModelIndex& index,
+                const ProjectStore* store)
 {
-  if (model.data(index, LayerTreeModel::IsCollectionRole).toBool()) {
+  if (store == nullptr ||
+      model.data(index, LayerTreeModel::IsCollectionRole).toBool()) {
     return QString();
   }
   const QString path = model.layerDefinition(index)
                            .source.value(QStringLiteral("path"))
                            .toString();
-  return isOwnData(path) ? path : QString();
+  const QString relative =
+      QDir::isAbsolutePath(path) ? store->relativePath(path) : path;
+  return isOwnData(relative) ? relative : QString();
 }
 
 /**
@@ -122,7 +130,7 @@ void ProjectFolderSync::collectData(const QModelIndex& index)
   if (!dir.isEmpty()) {
     m_toTrash.append(dir);
   }
-  const QString file = ownFile(*m_model, index);
+  const QString file = ownFile(*m_model, index, m_store);
   if (!file.isEmpty()) {
     m_toTrash.append(file);
     for (const QString& other :
@@ -250,7 +258,7 @@ void ProjectFolderSync::rowsMoved(const QModelIndex& sourceParent,
     const QModelIndex index = m_model->index(row + i, 0, destination);
     if (m_model->kmlKind(index) == LayerTreeModel::KmlKind::Feature ||
         (m_model->data(index, LayerTreeModel::DirRole).toString().isEmpty() &&
-         ownFile(*m_model, index).isEmpty())) {
+         ownFile(*m_model, index, m_store).isEmpty())) {
       continue;
     }
     QString error;
@@ -283,7 +291,8 @@ bool ProjectFolderSync::moveData(const QModelIndex& index,
 {
   const QString dir = m_model->data(index, LayerTreeModel::DirRole).toString();
   if (dir.isEmpty()) {
-    return moveFile(index, ownFile(*m_model, index), toParent, errorString);
+    return moveFile(index, ownFile(*m_model, index, m_store), toParent,
+                    errorString);
   }
   if (parentOf(dir) == toParent) {
     return true;
@@ -339,10 +348,13 @@ void ProjectFolderSync::rewrite(const QModelIndex& index, const QString& from,
                      LayerTreeModel::DirRole);
   }
   if (!m_model->data(index, LayerTreeModel::IsCollectionRole).toBool()) {
+    // Paths in layer sources, relative or absolute.
     LayerDefinition definition = m_model->layerDefinition(index);
     bool changed = false;
     const QJsonObject source =
-        ProjectStore::movedPaths(definition.source, from, to, &changed)
+        ProjectStore::movedPaths(
+            ProjectStore::movedPaths(definition.source, from, to, &changed),
+            m_store->absolutePath(from), m_store->absolutePath(to), &changed)
             .toObject();
     if (changed) {
       definition.source = source;

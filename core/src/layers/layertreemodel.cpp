@@ -337,9 +337,16 @@ QVariant LayerTreeModel::data(const QModelIndex& index, int32_t role) const
       return static_cast<int32_t>(status->second.state);
     }
     if (role == Qt::DecorationRole) {
-      return status->second.state == ProviderStatus::State::Error
-                 ? m_errorIcon
-                 : m_offlineIcon;
+      switch (status->second.state) {
+      case ProviderStatus::State::Error:
+        return m_errorIcon;
+      case ProviderStatus::State::Busy:
+        return m_busyIcon;
+      case ProviderStatus::State::Offline:
+      case ProviderStatus::State::Ok:
+        break;
+      }
+      return m_offlineIcon;
     }
     return status->second.message;
   }
@@ -372,10 +379,12 @@ void LayerTreeModel::setLayerStatus(const QString& nodeId,
       {Qt::DecorationRole, Qt::ToolTipRole, StatusRole, StatusMessageRole});
 }
 
-void LayerTreeModel::setStatusIcons(const QIcon& offline, const QIcon& error)
+void LayerTreeModel::setStatusIcons(const QIcon& offline, const QIcon& error,
+                                    const QIcon& busy)
 {
   m_offlineIcon = offline;
   m_errorIcon = error;
+  m_busyIcon = busy;
 }
 
 bool LayerTreeModel::setLayerDefinition(const QModelIndex& index,

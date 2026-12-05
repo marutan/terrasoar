@@ -194,12 +194,22 @@ void MainWindow::connectAdsbReceiver()
 
 QString MainWindow::addAircraftLayer(const LayerDefinition& definition)
 {
+  // A recording or file: copied into the project, or linked.
+  const std::optional<bool> copy = askToCopy(definition);
+  if (!copy) {
+    return QString();
+  }
   // Where the user is, never inside KML.
   QModelIndex parent;
   int32_t row = 0;
   m_layers->insertionPoint(m_layerDock->currentIndex(), &parent, &row);
   const QModelIndex index = m_layers->addLayer(definition, parent, row);
-  return m_layers->data(index, LayerTreeModel::NodeIdRole).toString();
+  const QString id =
+      m_layers->data(index, LayerTreeModel::NodeIdRole).toString();
+  if (*copy) {
+    startDataCopy(id);
+  }
+  return id;
 }
 
 bool MainWindow::openAdsbFile(const QString& path, QString* errorString)

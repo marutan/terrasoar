@@ -72,7 +72,7 @@ level. Each loader thread uses a dataset of its own from a small pool
 sample spacing first matches the raster's pixels.
 
 **Vertical datum.** A file's source names its datum (`egm2008`, `egm96`
-or `ellipsoid`). Add Elevation File reads it from a compound CRS
+or `ellipsoid`). Import Elevation File reads it from a compound CRS
 (e.g. EPSG:4326+3855) where the file has one (`detectDemVerticalDatum()`)
 and otherwise asks, suggesting EGM2008. The datum's geoid also gives sea
 level; for ellipsoidal heights the base pack's EGM2008 does.
@@ -417,7 +417,7 @@ clicks and Enter, a profile over a DEM, its summary and CSV, pointing at
 the chart, and closing the window clearing the line.
 `tests/layers`: visible layers combined top first, the topmost
 exaggeration, a hidden DEM left out, a missing file reported.
-`tests/ui`: Add Elevation File's layer above the terrain and the readout
+`tests/ui`: Import Elevation File's layer above the terrain and the readout
 in both datums.
 `tests/packager` on a real pack: every tile decodes, neighbours (across
 the antimeridian too) share their edges, heights at eight known places are

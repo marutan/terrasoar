@@ -719,6 +719,71 @@ private slots:
              QStringLiteral("data/Region/Roads"));
   }
 
+  void pathsRelativeOnDisk()
+  {
+    // The program works with absolute paths; the project file keeps the
+    // project's own data relative to its folder.
+    QTemporaryDir parent;
+    QString error;
+    const std::optional<QString> file = ts::ProjectStore::create(
+        parent.path(), QStringLiteral("Paths"), ts::Project(), &error);
+    ts::ProjectStore store;
+    if (!file || !store.open(*file, &error)) {
+      QFAIL(qPrintable(error));
+    }
+    const QString own = store.absolutePath(QStringLiteral("data/a/x.tif"));
+    const QString linked = parent.filePath(QStringLiteral("elsewhere.tif"));
+    QJsonObject source;
+    source.insert(QStringLiteral("path"), own);
+    QJsonObject other;
+    other.insert(QStringLiteral("path"), linked);
+    other.insert(QStringLiteral("url"), QStringLiteral("https://x.invalid/"));
+    QJsonArray layers;
+    layers.append(source);
+    layers.append(other);
+    const QJsonArray relative = store.relativePaths(layers).toArray();
+    QCOMPARE(relative.at(0).toObject().value(QStringLiteral("path")).toString(),
+             QStringLiteral("data/a/x.tif"));
+    QCOMPARE(relative.at(1).toObject().value(QStringLiteral("path")).toString(),
+             linked);
+    QCOMPARE(store.absolutePaths(relative).toArray(), layers);
+    // The project file itself isn't data: kept as it is.
+    QJsonObject projectFile;
+    projectFile.insert(QStringLiteral("path"), *file);
+    QCOMPARE(store.relativePaths(projectFile).toObject(), projectFile);
+  }
+
+  void folderSyncAbsolutePaths()
+  {
+    // Layers with absolute paths into the project's data move as well.
+    QTemporaryDir parent;
+    QString error;
+    const std::optional<QString> file = ts::ProjectStore::create(
+        parent.path(), QStringLiteral("Abs"), ts::Project(), &error);
+    ts::ProjectStore store;
+    if (!file || !store.open(*file, &error)) {
+      QFAIL(qPrintable(error));
+    }
+    QVERIFY(writeFile(store.absolutePath(QStringLiteral("data/x.tle")), "x"));
+    ts::LayerTreeModel model;
+    model.setProjectRoot(QStringLiteral("Abs"));
+    const QPersistentModelIndex layer = model.addLayer(
+        fileLayer(store.absolutePath(QStringLiteral("data/x.tle"))));
+    const QPersistentModelIndex folder =
+        model.addCollection(QStringLiteral("Sats"), model.projectRoot(), 1);
+    ts::ProjectFolderSync sync(&model);
+    sync.setStore(&store);
+    QVERIFY(model.moveNode(layer, folder, 0));
+    QCOMPARE(layerPath(model, layer),
+             store.absolutePath(QStringLiteral("data/Sats/x.tle")));
+    QVERIFY(QFileInfo::exists(
+        store.absolutePath(QStringLiteral("data/Sats/x.tle"))));
+    // Removed: to the trash.
+    QVERIFY(model.removeNode(layer));
+    QVERIFY(!QFileInfo::exists(
+        store.absolutePath(QStringLiteral("data/Sats/x.tle"))));
+  }
+
   void folderAsProject()
   {
     QTemporaryDir parent;

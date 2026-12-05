@@ -9,7 +9,7 @@ the RPF products are made in are map projections of their own
 ## The provider
 
 `GdalImageryProvider` is the imagery layer source `{"kind": "file",
-"path": …}` (Local Sources → Add Imagery File…, or Imagery File… under Add
+"path": …}` (Local Sources → Import Imagery File…, or Imagery File… under Add
 Layer). GDAL opens the file:
 
 - **Parts.** A file with subdatasets is all of them, drawn in the order

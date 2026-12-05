@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <set>
 #include <string>
@@ -911,6 +912,58 @@ bool ProjectStore::save(const Project& project, QString* errorString)
   }
   QFile::remove(journalFile());
   return true;
+}
+
+namespace
+{
+
+/** @p value with each `path` member changed by @p change. */
+QJsonValue changedPaths(const QJsonValue& value,
+                        const std::function<QString(const QString&)>& change)
+{
+  if (value.isArray()) {
+    QJsonArray array = value.toArray();
+    // NOLINTNEXTLINE(modernize-loop-convert)
+    for (int32_t i = 0; i < array.size(); ++i) {
+      array[i] = changedPaths(array.at(i), change);
+    }
+    return array;
+  }
+  if (!value.isObject()) {
+    return value;
+  }
+  QJsonObject object = value.toObject();
+  for (QJsonObject::iterator it = object.begin(); it != object.end(); ++it) {
+    const QJsonValue member = it.value();
+    if (member.isString() && it.key() == QLatin1String("path")) {
+      it.value() = change(member.toString());
+    } else if (member.isObject() || member.isArray()) {
+      it.value() = changedPaths(member, change);
+    }
+  }
+  return object;
+}
+
+} // namespace
+
+QJsonValue ProjectStore::relativePaths(const QJsonValue& value) const
+{
+  const QString data = QLatin1String(dataFolder) + QLatin1Char('/');
+  return changedPaths(value, [this, &data](const QString& path) {
+    if (!QDir::isAbsolutePath(path)) {
+      return path;
+    }
+    const QString relative = relativePath(path);
+    return relative.startsWith(data) ? relative : path;
+  });
+}
+
+QJsonValue ProjectStore::absolutePaths(const QJsonValue& value) const
+{
+  const QString data = QLatin1String(dataFolder) + QLatin1Char('/');
+  return changedPaths(value, [this, &data](const QString& path) {
+    return path.startsWith(data) ? absolutePath(path) : path;
+  });
 }
 
 QString ProjectStore::absolutePath(const QString& relativePath) const

@@ -179,6 +179,21 @@ public:
   bool saveProject(QString* errorString);
 
   /**
+   * Sets what asks whether a data file added to the project is copied
+   * into it (true) or linked (false); nothing cancels the adding. By
+   * default an ImportModeDialog asks. For tests.
+   */
+  void setImportModeChooser(
+      std::function<std::optional<bool>(const QString& path, int64_t bytes)>
+          chooser)
+  {
+    m_importModeChooser = std::move(chooser);
+  }
+
+  /** Returns true while data is being copied into the project. */
+  bool isCopyingData() const { return !m_copies.empty(); }
+
+  /**
    * Saves the tree's folder @p folderId, with what is in it and its data,
    * as a new project @p name in @p parentDir
    * (ProjectStore::copyFolderAsProject()); this project stays open.
@@ -1018,6 +1033,47 @@ private:
   ProjectAutosaver* m_autosaver = nullptr;
   /** Keeps the project's data folders in step with the tree's. */
   ProjectFolderSync* m_folderSync = nullptr;
+  /** A layer's data being copied into the project, on a thread. */
+  struct DataCopy {
+    std::thread thread;
+    std::atomic<bool> cancel{false};
+    std::atomic<bool> finished{false};
+    std::atomic<int64_t> doneBytes{0};
+    std::atomic<int64_t> totalBytes{0};
+    /** Set by the thread before finished: the main file's new name. */
+    std::optional<QString> copied;
+    /** Set by the thread before finished: why it failed. */
+    QString error;
+    /** The folder it goes in (absolute). */
+    QString dir;
+  };
+  /**
+   * Asks whether the local file of @p definition's source is copied into
+   * the project (true) or linked (false); nothing if the user cancels.
+   * False with no question when there is no project, no local file, or
+   * it is already in the project, or for RPF charts (A.TOC, always
+   * linked).
+   */
+  std::optional<bool> askToCopy(const LayerDefinition& definition);
+  /**
+   * Copies layer @p nodeId's file (and those that go with it) into its
+   * folder's folder in the project, on a thread; the layer shows the file
+   * where it is meanwhile, its status saying so, and changes to the copy
+   * when it is done. Removing the layer cancels it.
+   */
+  void startDataCopy(const QString& nodeId);
+  /** Looks at the copies going on: progress, the finished ones. */
+  void checkDataCopies();
+  /** A copy finished (or cancelled): its layer takes it, or not. */
+  void finishDataCopy(const QString& nodeId, DataCopy& copy);
+  /** Cancels every copy and waits for them (a project closing). */
+  void cancelDataCopies();
+  /** The copies going on, by node id. */
+  std::map<QString, std::unique_ptr<DataCopy>> m_copies;
+  /** Runs only while copies go on. */
+  QTimer* m_copyTimer = nullptr;
+  std::function<std::optional<bool>(const QString&, int64_t)>
+      m_importModeChooser;
   /** The open project's name (shown in the title). */
   QString m_projectName;
   QAction* m_userGuideAction = nullptr;

@@ -93,6 +93,7 @@
 #include "globeview.h"
 #include "helpwindow.h"
 #include "iconcache.h"
+#include "importmodedialog.h"
 #include "kmlexport.h"
 #include "kmllinks.h"
 #include "layertreedock.h"
@@ -415,9 +416,9 @@ MainWindow::MainWindow(QWidget* parent)
   // Directly: an update closes the old version's files before replacing it.
   connect(m_packs.get(), &PackManager::layersChanged, this,
           &MainWindow::refreshLayers, Qt::DirectConnection);
-  m_layers->setStatusIcons(
-      style()->standardIcon(QStyle::SP_MessageBoxWarning),
-      style()->standardIcon(QStyle::SP_MessageBoxCritical));
+  m_layers->setStatusIcons(style()->standardIcon(QStyle::SP_MessageBoxWarning),
+                           style()->standardIcon(QStyle::SP_MessageBoxCritical),
+                           style()->standardIcon(QStyle::SP_BrowserReload));
   // Status changes arrive on loader threads; a single-shot timer on this
   // thread hands them over (and several at once become one update). Loader
   // threads hold it only through a weak pointer. When the last owner lets go
@@ -591,6 +592,7 @@ MainWindow::~MainWindow()
 {
   // Saved as it is, while everything is still here.
   if (m_store) {
+    cancelDataCopies();
     saveProject(nullptr);
   }
   m_folderSync->setStore(nullptr);
@@ -1061,7 +1063,7 @@ QString imageryLayerName(const QString& path)
 void MainWindow::addImageryFile()
 {
   const QString path = QFileDialog::getOpenFileName(
-      this, tr("Add Imagery File"), QString(),
+      this, tr("Import Imagery File"), QString(),
       tr("Images (*.tif *.tiff *.jp2 *.vrt *.img *.ntf *.nitf *.toc);;"
          "All files (*)"));
   if (path.isEmpty()) {
@@ -1069,7 +1071,7 @@ void MainWindow::addImageryFile()
   }
   QString error;
   if (!addImageryLayer(path, &error)) {
-    QMessageBox::warning(this, tr("Add Imagery File"), error);
+    QMessageBox::warning(this, tr("Import Imagery File"), error);
   }
 }
 
@@ -1093,14 +1095,23 @@ bool MainWindow::addImageryLayer(const QString& path, QString* errorString)
     }
     return false;
   }
+  const std::optional<bool> copy = askToCopy(definition);
+  if (!copy) {
+    return true; // the user changed their mind
+  }
   m_layerDock->addLayer(definition);
+  if (*copy) {
+    startDataCopy(
+        m_layers->data(m_layerDock->currentIndex(), LayerTreeModel::NodeIdRole)
+            .toString());
+  }
   return true;
 }
 
 void MainWindow::addElevationFile()
 {
   const QString path = QFileDialog::getOpenFileName(
-      this, tr("Add Elevation File"), QString(),
+      this, tr("Import Elevation File"), QString(),
       tr("Elevation models (*.tif *.tiff *.vrt *.hgt *.dem *.asc *.img "
          "*.bil *.nc);;All files (*)"));
   if (path.isEmpty()) {
@@ -1111,7 +1122,7 @@ void MainWindow::addElevationFile()
                                     nullptr);
   if (!probe.isValid()) {
     QMessageBox::warning(
-        this, tr("Add Elevation File"),
+        this, tr("Import Elevation File"),
         tr("Cannot use \"%1\" as an elevation model: %2")
             .arg(QDir::toNativeSeparators(path), probe.errorString()));
     return;
@@ -1142,7 +1153,7 @@ void MainWindow::addElevationFile()
   }
   bool ok = false;
   const QString chosen =
-      QInputDialog::getItem(this, tr("Add Elevation File"), label, choices,
+      QInputDialog::getItem(this, tr("Import Elevation File"), label, choices,
                             std::max(current, 0), false, &ok);
   if (!ok) {
     return;
@@ -1183,6 +1194,10 @@ void MainWindow::addWebTerrain()
 
 void MainWindow::addElevationDefinition(const LayerDefinition& layer)
 {
+  const std::optional<bool> copy = askToCopy(layer);
+  if (!copy) {
+    return; // the user changed their mind
+  }
   LayerDefinition definition = layer;
   // The terrain keeps its exaggeration.
   const QModelIndex topmost = topmostElevationLayer();
@@ -1196,6 +1211,9 @@ void MainWindow::addElevationDefinition(const LayerDefinition& layer)
       definition, topmost.isValid() ? topmost.parent() : QModelIndex(),
       topmost.isValid() ? topmost.row() : 0);
   m_layers->setData(added, Qt::Checked, Qt::CheckStateRole);
+  if (*copy) {
+    startDataCopy(m_layers->data(added, LayerTreeModel::NodeIdRole).toString());
+  }
 }
 
 QModelIndex MainWindow::topmostElevationLayer() const
@@ -1489,11 +1507,11 @@ void MainWindow::retranslateUi()
   m_addWebTerrainAction->setStatusTip(
       tr("Add elevation from a web terrain tile service or a Cloud "
          "Optimized GeoTIFF on a server"));
-  m_addImageryAction->setText(tr("Add &Imagery File…"));
+  m_addImageryAction->setText(tr("Import &Imagery File…"));
   m_addImageryAction->setStatusTip(
       tr("Add a georeferenced image (GeoTIFF, JPEG 2000, or RPF charts and "
          "imagery through their A.TOC) as a layer"));
-  m_addElevationAction->setText(tr("Add &Elevation File…"));
+  m_addElevationAction->setText(tr("Import &Elevation File…"));
   m_addElevationAction->setStatusTip(
       tr("Add a digital elevation model (GeoTIFF or another raster) as "
          "terrain"));
@@ -1507,7 +1525,7 @@ void MainWindow::retranslateUi()
   m_addWmtsAction->setText(tr("Add Web Map Tile Service (W&MTS) Layer…"));
   m_addWmtsAction->setStatusTip(
       tr("Add a layer from a web map tile server (WMTS) to the layer tree"));
-  m_openKmlAction->setText(tr("Open &KML or KMZ…"));
+  m_openKmlAction->setText(tr("Import &KML or KMZ…"));
   m_openKmlAction->setStatusTip(
       tr("Add a KML or KMZ file (from Google Earth and other programs) to "
          "the layer tree"));
@@ -2113,14 +2131,14 @@ bool MainWindow::openFile(const QString& path, QString* errorString)
 void MainWindow::openKmlDialog()
 {
   const QString path = QFileDialog::getOpenFileName(
-      this, tr("Open KML or KMZ"), QString(),
+      this, tr("Import KML or KMZ"), QString(),
       tr("KML and KMZ files (*.kml *.kmz);;All files (*)"));
   if (path.isEmpty()) {
     return;
   }
   QString error;
   if (!openKml(path, &error)) {
-    QMessageBox::warning(this, tr("Open KML or KMZ"), error);
+    QMessageBox::warning(this, tr("Import KML or KMZ"), error);
   }
 }
 
@@ -3740,8 +3758,10 @@ bool MainWindow::openStore(std::unique_ptr<ProjectStore> store,
   if (!check.fromJson(project->layers, errorString)) {
     return false;
   }
-  // The project before: saved as it is, then closed.
+  // The project before: its copies finished or cancelled, saved as it
+  // is, then closed.
   if (m_store) {
+    cancelDataCopies();
     saveProject(nullptr);
   }
   m_store = std::move(store);
@@ -3767,7 +3787,10 @@ void MainWindow::applyProject(const Project& project)
   m_kmlSelection.reset();
   showKmlHandles();
   QString error;
-  if (!m_layers->fromJson(project.layers, &error)) {
+  if (!m_layers->fromJson(m_store
+                              ? m_store->absolutePaths(project.layers).toArray()
+                              : project.layers,
+                          &error)) {
     statusBar()->showMessage(error, 10000);
   }
   m_layers->setProjectRootState(project.root);
@@ -3929,6 +3952,7 @@ bool MainWindow::restoreProjectBackup(const QString& id, QString* errorString)
 void MainWindow::closeProject()
 {
   if (m_store) {
+    cancelDataCopies();
     saveProject(nullptr);
     m_folderSync->setStore(nullptr);
     m_store.reset();
@@ -3959,6 +3983,10 @@ Project MainWindow::currentProject()
   // from them when the project opens.
   project.kml = kmlProjectEntries();
   project.layers = kmlProjectLayers(project.kml);
+  // The project's own data is given relative to its folder.
+  if (m_store) {
+    project.layers = m_store->relativePaths(project.layers).toArray();
+  }
   return project;
 }
 
@@ -4113,6 +4141,158 @@ void MainWindow::saveFolderAsProjectDialog(const QString& folderId)
       tr("The folder was saved as the project %1.").arg(dialog.name()), 10000);
 }
 
+std::optional<bool> MainWindow::askToCopy(const LayerDefinition& definition)
+{
+  if (!m_store) {
+    return false;
+  }
+  const QString path =
+      definition.source.value(QStringLiteral("path")).toString();
+  const QFileInfo info(path);
+  // RPF charts are a folder of many files: always linked.
+  if (path.isEmpty() || !QDir::isAbsolutePath(path) || !info.isFile() ||
+      !m_store->relativePath(path).isEmpty() ||
+      info.fileName().compare(QLatin1String("A.TOC"), Qt::CaseInsensitive) ==
+          0) {
+    return false;
+  }
+  int64_t bytes = 0;
+  for (const QString& file : ProjectStore::datasetFiles(path)) {
+    bytes += QFileInfo(file).size();
+  }
+  if (m_importModeChooser) {
+    return m_importModeChooser(path, bytes);
+  }
+  ImportModeDialog dialog(path, bytes, this);
+  if (dialog.exec() != QDialog::Accepted) {
+    return std::nullopt;
+  }
+  return dialog.copy();
+}
+
+void MainWindow::startDataCopy(const QString& nodeId)
+{
+  const QModelIndex node = m_layers->indexOfId(nodeId);
+  if (!m_store || !node.isValid() || m_copies.count(nodeId) != 0) {
+    return;
+  }
+  const QString path = m_layers->layerDefinition(node)
+                           .source.value(QStringLiteral("path"))
+                           .toString();
+  QString error;
+  const std::optional<QString> dir =
+      m_folderSync->folderDir(node.parent(), &error);
+  if (!dir) {
+    statusBar()->showMessage(
+        tr("%1 couldn't be copied into the project, so it is linked: %2")
+            .arg(QFileInfo(path).fileName(), error),
+        10000);
+    return;
+  }
+  std::unique_ptr<DataCopy> copy = std::make_unique<DataCopy>();
+  copy->dir = m_store->absolutePath(*dir);
+  DataCopy* job = copy.get();
+  const QStringList sources = ProjectStore::datasetFiles(path);
+  copy->thread = std::thread([job, sources]() {
+    QString copyError;
+    std::optional<QString> copied = ProjectStore::copyInto(
+        sources, job->dir,
+        [job](int64_t done, int64_t total) {
+          job->doneBytes.store(done);
+          job->totalBytes.store(total);
+          return !job->cancel.load();
+        },
+        &copyError);
+    job->copied = std::move(copied);
+    job->error = copyError;
+    job->finished.store(true, std::memory_order_release);
+  });
+  m_copies[nodeId] = std::move(copy);
+  m_layers->setLayerStatus(
+      nodeId, ProviderStatus{ProviderStatus::State::Busy,
+                             tr("Being copied into the project…")});
+  m_copyTimer->start();
+}
+
+void MainWindow::checkDataCopies()
+{
+  for (std::map<QString, std::unique_ptr<DataCopy>>::iterator it =
+           m_copies.begin();
+       it != m_copies.end();) {
+    DataCopy& copy = *it->second;
+    const QString id = it->first;
+    const QModelIndex node = m_layers->indexOfId(id);
+    // The layer removed: its copy isn't wanted.
+    if (!node.isValid()) {
+      copy.cancel.store(true);
+    }
+    if (!copy.finished.load(std::memory_order_acquire)) {
+      const int64_t total = copy.totalBytes.load();
+      if (total > 0) {
+        m_layers->setLayerStatus(
+            id, ProviderStatus{ProviderStatus::State::Busy,
+                               tr("Being copied into the project: %1 %")
+                                   .arg(QLocale().toString(static_cast<int32_t>(
+                                       copy.doneBytes.load() * 100 / total)))});
+      }
+      ++it;
+      continue;
+    }
+    finishDataCopy(id, copy);
+    it = m_copies.erase(it);
+  }
+  if (m_copies.empty()) {
+    m_copyTimer->stop();
+  }
+}
+
+void MainWindow::finishDataCopy(const QString& nodeId, DataCopy& copy)
+{
+  if (copy.thread.joinable()) {
+    copy.thread.join();
+  }
+  const QModelIndex node = m_layers->indexOfId(nodeId);
+  if (copy.copied && m_store) {
+    const QString file = QDir(copy.dir).filePath(*copy.copied);
+    if (node.isValid()) {
+      // The layer shows the project's copy from now on.
+      LayerDefinition definition = m_layers->layerDefinition(node);
+      definition.source.insert(QStringLiteral("path"), file);
+      m_layers->setLayerDefinition(node, definition);
+    } else {
+      // Its layer went meanwhile.
+      QString error;
+      for (const QString& made : ProjectStore::datasetFiles(file)) {
+        m_store->trash(m_store->relativePath(made), &error);
+      }
+    }
+  } else if (node.isValid() && !copy.cancel.load()) {
+    statusBar()->showMessage(
+        tr("%1 couldn't be copied into the project, so it is linked: %2")
+            .arg(m_layers->data(node).toString(), copy.error),
+        10000);
+  }
+  if (node.isValid()) {
+    m_layers->setLayerStatus(nodeId, ProviderStatus());
+  }
+}
+
+void MainWindow::cancelDataCopies()
+{
+  for (const std::pair<const QString, std::unique_ptr<DataCopy>>& copy :
+       m_copies) {
+    copy.second->cancel.store(true);
+  }
+  for (const std::pair<const QString, std::unique_ptr<DataCopy>>& copy :
+       m_copies) {
+    if (copy.second->thread.joinable()) {
+      copy.second->thread.join();
+    }
+  }
+  // Those that finished all the same are taken in.
+  checkDataCopies();
+}
+
 void MainWindow::setProjectName(const QString& name)
 {
   m_projectName = name;
@@ -4123,6 +4303,9 @@ void MainWindow::setProjectName(const QString& name)
 void MainWindow::createFolderSync()
 {
   m_folderSync = new ProjectFolderSync(m_layers, this);
+  m_copyTimer = new QTimer(this);
+  m_copyTimer->setInterval(250);
+  connect(m_copyTimer, &QTimer::timeout, this, &MainWindow::checkDataCopies);
   // A move is recorded only by the journal until the project is saved.
   connect(m_folderSync, &ProjectFolderSync::moved, this,
           [this]() { autosave(); });
