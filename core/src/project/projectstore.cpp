@@ -139,9 +139,11 @@ QString numberedName(const QString& name, int32_t number, bool folder)
       .arg(parts.second);
 }
 
-/** Returns @p value with paths under @p from moved under @p to. */
-QJsonValue movedPaths(const QJsonValue& value, const QString& from,
-                      const QString& to, bool* changed)
+} // namespace
+
+QJsonValue ProjectStore::movedPaths(const QJsonValue& value,
+                                    const QString& from, const QString& to,
+                                    bool* changed)
 {
   if (value.isArray()) {
     QJsonArray array = value.toArray();
@@ -175,6 +177,9 @@ QJsonValue movedPaths(const QJsonValue& value, const QString& from,
   }
   return object;
 }
+
+namespace
+{
 
 /** Adds every data path (`path` and `dir` members) in @p value. */
 void collectPaths(const QJsonValue& value, std::set<QString>* paths)
@@ -759,11 +764,32 @@ std::optional<QString> ProjectStore::copyProject(const QString& projectDir,
                                                  const Project& project,
                                                  QString* errorString)
 {
-  std::optional<QString> file = create(parentDir, name, project, errorString);
-  if (!file) {
-    return std::nullopt;
+  return copyFolderAsProject(projectDir, QLatin1String(dataFolder), parentDir,
+                             name, project, errorString);
+}
+
+// The project and its folder, then where the copy goes and its name.
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+std::optional<QString>
+ProjectStore::copyFolderAsProject(const QString& projectDir,
+                                  const QString& folderRelative,
+                                  const QString& parentDir, const QString& name,
+                                  const Project& project, QString* errorString)
+// NOLINTEND(bugprone-easily-swappable-parameters)
+{
+  const QString data = QLatin1String(dataFolder);
+  Project copy = project;
+  if (!folderRelative.isEmpty() && folderRelative != data) {
+    bool changed = false;
+    copy.layers =
+        movedPaths(copy.layers, folderRelative, data, &changed).toArray();
+    copy.kml = movedPaths(copy.kml, folderRelative, data, &changed).toArray();
   }
-  const QString from = QDir(projectDir).filePath(QLatin1String(dataFolder));
+  std::optional<QString> file = create(parentDir, name, copy, errorString);
+  if (!file || folderRelative.isEmpty()) {
+    return file;
+  }
+  const QString from = QDir(projectDir).filePath(folderRelative);
   const QString to =
       QDir(QFileInfo(*file).absolutePath()).filePath(QLatin1String(dataFolder));
   const QStringList files = filesUnder(from);

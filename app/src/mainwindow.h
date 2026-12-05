@@ -102,6 +102,7 @@ class OfflineRegionsDialog;
 class PackManager;
 class PackManagerDialog;
 class ProjectAutosaver;
+class ProjectFolderSync;
 class ProjectStore;
 struct Project;
 class ProgramClock;
@@ -175,6 +176,15 @@ public:
    * @p errorString if it couldn't be.
    */
   bool saveProject(QString* errorString);
+
+  /**
+   * Saves the tree's folder @p folderId, with what is in it and its data,
+   * as a new project @p name in @p parentDir
+   * (ProjectStore::copyFolderAsProject()); this project stays open.
+   * Returns false and sets @p errorString on failure.
+   */
+  bool saveFolderAsProject(const QString& folderId, const QString& parentDir,
+                           const QString& name, QString* errorString);
 
   /**
    * Saves a copy of the open project as the new project @p name in
@@ -790,9 +800,19 @@ private:
   void updateAircraftInfo();
   std::vector<QAction*> aircraftNodeActions(const QString& id, QObject* parent);
   void openKmlDialog();
-  void addKmlFeature(const KmlDocument& document, const KmlFeature& container,
-                     const QString& featurePath, const QModelIndex& parent,
-                     int32_t row);
+  /**
+   * Adds the entries of @p container at @p row under @p parent (the top of
+   * the tree if invalid) and returns its own. A document's top entry
+   * (@p featurePath empty) outside KML is marked as a KML document.
+   */
+  QModelIndex addKmlFeature(const KmlDocument& document,
+                            const KmlFeature& container,
+                            const QString& featurePath,
+                            const QModelIndex& parent, int32_t row);
+  void addKmlFeatureEntries(const KmlDocument& document,
+                            const KmlFeature& container,
+                            const QString& featurePath,
+                            const QModelIndex& parent, int32_t row);
   std::vector<QAction*> nodeActions(const QModelIndex& index, QObject* parent);
   /**
    * Returns the default style of the built-in vector layer with tree node
@@ -889,6 +909,10 @@ private:
   Project currentProject();
   bool autosave();
   void updateProjectActions();
+  void saveFolderAsProjectDialog(const QString& folderId);
+  /** Sets the project's name, shown by its entry and the window title. */
+  void setProjectName(const QString& name);
+  void createFolderSync();
   void watchForChanges();
   void saveImageDialog();
   void findBasePack();
@@ -949,6 +973,8 @@ private:
   /** The open project; null if none could be opened. */
   std::unique_ptr<ProjectStore> m_store;
   ProjectAutosaver* m_autosaver = nullptr;
+  /** Keeps the project's data folders in step with the tree's. */
+  ProjectFolderSync* m_folderSync = nullptr;
   /** The open project's name (shown in the title). */
   QString m_projectName;
   QAction* m_userGuideAction = nullptr;

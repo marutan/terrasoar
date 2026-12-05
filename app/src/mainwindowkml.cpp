@@ -472,8 +472,11 @@ QString MainWindow::newKmlDocument()
                       QUuid::createUuid().toString(QUuid::WithoutBraces);
   m_kmlEdits[key] = std::make_unique<KmlEditDocument>(document, key, QString());
   const std::shared_ptr<const KmlDocument> shared = m_kmlEdits[key]->shared();
-  addKmlFeature(*shared, shared->root, QString(), QModelIndex(), 0);
-  const QModelIndex root = m_layers->index(0, 0);
+  QModelIndex parent;
+  int32_t row = 0;
+  m_layers->insertionPoint(m_layerDock->currentIndex(), &parent, &row);
+  const QModelIndex root =
+      addKmlFeature(*shared, shared->root, QString(), parent, row);
   m_kmlRoots[m_layers->data(root, LayerTreeModel::NodeIdRole).toString()] = key;
   m_kmlActive = key;
   m_layerDock->setCurrentIndex(root);
@@ -523,9 +526,9 @@ QString MainWindow::editKmlDocument(const QString& nodeId)
   forgetRemovedKmlNodes();
   m_kmlRoots.erase(rootId);
   const std::shared_ptr<const KmlDocument> shared = m_kmlEdits[key]->shared();
-  addKmlFeature(*shared, shared->root, QString(), parent, row);
+  const QModelIndex edited =
+      addKmlFeature(*shared, shared->root, QString(), parent, row);
   m_refreshingKml = false;
-  const QModelIndex edited = m_layers->index(row, 0, parent);
   m_kmlRoots[m_layers->data(edited, LayerTreeModel::NodeIdRole).toString()] =
       key;
   m_kmlActive = key;

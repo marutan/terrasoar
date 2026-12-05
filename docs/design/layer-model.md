@@ -19,7 +19,50 @@ entry is either
 
 Every entry has exactly one parent and a unique id (a UUID, kept in
 project files). **Row 0 is drawn on top**, as in the layer lists of GIS
-applications: an entry covers the ones below it.
+applications: an entry covers the ones below it. The user interface calls
+collections **folders**.
+
+In the program the tree has one top entry, the **project entry**
+(`setProjectRoot()`, `IsProjectRootRole`), named after the project and
+holding everything else. It can't be dragged or removed, and nothing goes
+beside it: what is added or moved to the top of the tree goes into it.
+Renaming it renames the project (its `name`), not its folder. Its tick,
+opacity and "Composite as group" are kept in the project's `root`.
+`toJson()` and `fromJson()` are of what is in it.
+
+### KML in the tree
+
+The entry of a KML document is marked `KmlKind::Document`
+(`setKmlDocument()`, `KmlKindRole`), and everything below it
+`KmlKind::Feature`; an entry added inside KML later is a feature too. The
+marks are saved (`"kml": "document"` or `"feature"`). The rules live in
+the model (`canDropMimeData()`):
+
+- what isn't KML can never go inside KML;
+- a KML document's entry can go anywhere that isn't KML;
+- an entry inside a document moves only within that document.
+
+New entries go where `insertionPoint()` says: at the top of a selected
+folder, else above the selected entry, else at the top of the project;
+for a KML entry, just above its document's entry, never inside it.
+Layers the user adds, KML files opened and new documents, satellites,
+ships and aircraft all use it. The dock draws a document's entry with a
+pin and a greyed "KML" after its name (not part of the name).
+
+### Folders on disk
+
+A project's `data` folder mirrors the folders of the tree
+([projects.md](projects.md)). A folder has its own folder on disk once
+something with data is put in it (`DirRole`, `"dir"` in the project, the
+path relative to the project folder: `data/Survey/Roads`); a KML
+document's entry has its document's folder the same way.
+`ts::ProjectFolderSync` keeps them in step: a folder renamed in the tree
+is renamed on disk; an entry with data moved to another folder has its
+data moved into that folder's folder on disk, made then if it has none
+(a layer's file with the files that go with it, such as world files and
+`.aux.xml`). Paths in the tree follow, and the project is saved at once,
+which clears the journal. A move that fails on disk is undone in the tree
+and the user is told why.
 
 | Rule | Definition |
 | --- | --- |
@@ -114,12 +157,14 @@ project file is an indented JSON document:
   "format": "terrasoar-project",
   "version": 3,
   "name": "Survey",
+  "root": { "opacity": 0.8 },
   "camera": { "targetLatDeg": 48, "targetLonDeg": 10, "rangeM": 2500000,
               "headingDeg": 10, "tiltDeg": 35 },
   "view": { "mode": "globe", "projection": "mercator" },
   "layers": [
     { "kind": "collection", "id": "…", "name": "Overlays",
       "visible": true, "opacity": 0.75, "compositeAsGroup": true,
+      "dir": "data/Overlays",
       "children": [ { "kind": "layer", "id": "…", "name": "…",
                       "visible": true, "opacity": 1,
                       "definition": { … } } ] },
@@ -128,7 +173,11 @@ project file is an indented JSON document:
 }
 ```
 
-- `layers` lists entries top to bottom, like the tree.
+- `layers` lists the entries in the project entry, top to bottom, like
+  the tree; `root` holds the project entry's own `visible`, `opacity` and
+  `compositeAsGroup` when they aren't the defaults.
+- `dir` is an entry's own folder on disk (folders and KML documents);
+  `kml` marks KML entries (`"document"`, `"feature"`).
 - A collection's `visible` is false only when everything in it is off. A
   project written before a collection's box followed its children may
   have a collection off with layers on inside it: they are read as off,

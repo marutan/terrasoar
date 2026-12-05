@@ -240,6 +240,194 @@ private slots:
     QCOMPARE(model.supportedDropActions(), Qt::MoveAction);
   }
 
+  void projectRoot()
+  {
+    ts::LayerTreeModel model;
+    QAbstractItemModelTester tester(
+        &model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+    model.addLayer(imagery(QStringLiteral("a"), QStringLiteral("#ff0000")));
+    model.setProjectRoot(QStringLiteral("Survey"));
+    // One top entry, holding what was there.
+    QCOMPARE(model.rowCount(), 1);
+    const QModelIndex root = model.projectRoot();
+    QCOMPARE(root, model.index(0, 0));
+    QCOMPARE(model.data(root).toString(), QStringLiteral("Survey"));
+    QVERIFY(model.data(root, ts::LayerTreeModel::IsProjectRootRole).toBool());
+    QCOMPARE(nameAt(model, 0, root), QStringLiteral("a"));
+    // What is added or moved to the top goes into it.
+    model.addLayer(imagery(QStringLiteral("b"), QStringLiteral("#00ff00")));
+    QCOMPARE(model.rowCount(), 1);
+    QCOMPARE(nameAt(model, 0, root), QStringLiteral("b"));
+    const QModelIndex folder =
+        model.addCollection(QStringLiteral("folder"), QModelIndex(), 2);
+    QVERIFY(model.moveNode(model.index(0, 0, root), folder, 0));
+    QVERIFY(model.moveNode(model.index(0, 0, folder), QModelIndex(), 0));
+    QCOMPARE(model.rowCount(), 1);
+    // It can't be removed, moved, dragged, or have anything beside it.
+    QVERIFY(!model.removeNode(root));
+    QVERIFY(!model.moveNode(root, folder, 0));
+    QVERIFY(!model.flags(root).testFlag(Qt::ItemIsDragEnabled));
+    QVERIFY(model.flags(root).testFlag(Qt::ItemIsDropEnabled));
+    QVERIFY(!model.flags(QModelIndex()).testFlag(Qt::ItemIsDropEnabled));
+    std::unique_ptr<QMimeData> data(model.mimeData({model.index(0, 0, root)}));
+    QVERIFY(!model.canDropMimeData(data.get(), Qt::MoveAction, 1, 0, {}));
+    QVERIFY(model.canDropMimeData(data.get(), Qt::MoveAction, 0, 0, root));
+    // Renamed: never to nothing.
+    QVERIFY(model.setData(root, QStringLiteral("Survey 2")));
+    QVERIFY(!model.setData(root, QStringLiteral("  ")));
+    QCOMPARE(model.data(root).toString(), QStringLiteral("Survey 2"));
+    // The JSON is of what is in it; read back, it stays.
+    const QJsonArray json = model.toJson();
+    QCOMPARE(json.size(), 3);
+    QString error;
+    QVERIFY2(model.fromJson(json, &error), qPrintable(error));
+    QCOMPARE(model.rowCount(), 1);
+    QCOMPARE(model.rowCount(model.projectRoot()), 3);
+    QCOMPARE(model.toJson(), json);
+    // Its own state, for Project::root: nothing for the defaults.
+    QVERIFY(model.projectRootState().isEmpty());
+    QJsonObject state;
+    state.insert(QStringLiteral("visible"), false);
+    state.insert(QStringLiteral("opacity"), 0.5);
+    state.insert(QStringLiteral("compositeAsGroup"), true);
+    model.setProjectRootState(state);
+    QCOMPARE(model.projectRootState(), state);
+    QCOMPARE(model.data(model.projectRoot(), Qt::CheckStateRole).toInt(),
+             static_cast<int32_t>(Qt::Unchecked));
+    QVERIFY(model.layerStack().imagery.empty());
+    // Cleared: the entry stays.
+    model.clear();
+    QCOMPARE(model.rowCount(), 1);
+    QCOMPARE(model.rowCount(model.projectRoot()), 0);
+  }
+
+  void kmlRules()
+  {
+    ts::LayerTreeModel model;
+    QAbstractItemModelTester tester(
+        &model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+    model.setProjectRoot(QStringLiteral("Project"));
+    const QModelIndex root = model.projectRoot();
+    const QPersistentModelIndex folder =
+        model.addCollection(QStringLiteral("folder"));
+    const QPersistentModelIndex layer = model.addLayer(
+        imagery(QStringLiteral("a"), QStringLiteral("#ff0000")), root, 1);
+    // Two documents: a's with a folder, b's.
+    const QPersistentModelIndex a =
+        model.addCollection(QStringLiteral("a.kml"), root, 2);
+    const QPersistentModelIndex aFolder =
+        model.addCollection(QStringLiteral("places"), a);
+    model.setKmlDocument(a);
+    const QPersistentModelIndex b =
+        model.addCollection(QStringLiteral("b.kml"), root, 3);
+    model.setKmlDocument(b);
+    QCOMPARE(model.kmlKind(a), ts::LayerTreeModel::KmlKind::Document);
+    QCOMPARE(model.kmlKind(aFolder), ts::LayerTreeModel::KmlKind::Feature);
+    QCOMPARE(model.kmlKind(folder), ts::LayerTreeModel::KmlKind::None);
+    // Added inside KML later: KML too.
+    const QPersistentModelIndex place = model.addLayer(
+        vector(QStringLiteral("place")), QModelIndex(aFolder), 0);
+    QCOMPARE(model.kmlKind(place), ts::LayerTreeModel::KmlKind::Feature);
+    QCOMPARE(model.kmlDocument(place), QModelIndex(a));
+    QCOMPARE(model.data(place, ts::LayerTreeModel::KmlKindRole).toInt(),
+             static_cast<int32_t>(ts::LayerTreeModel::KmlKind::Feature));
+    QVERIFY(!model.kmlDocument(layer).isValid());
+    const std::function<bool(const QPersistentModelIndex&,
+                             const QPersistentModelIndex&)>
+        canDrop = [&model](const QPersistentModelIndex& what,
+                           const QPersistentModelIndex& into) {
+          const std::unique_ptr<QMimeData> data(
+              model.mimeData({QModelIndex(what)}));
+          return model.canDropMimeData(data.get(), Qt::MoveAction, 0, 0, into);
+        };
+    // Not KML: never into KML.
+    QVERIFY(!canDrop(layer, a));
+    QVERIFY(!canDrop(layer, aFolder));
+    QVERIFY(canDrop(layer, folder));
+    // A document: anywhere not KML.
+    QVERIFY(canDrop(b, folder));
+    QVERIFY(!canDrop(b, a));
+    // Inside a document: only within it.
+    QVERIFY(canDrop(place, a));
+    QVERIFY(!canDrop(place, b));
+    QVERIFY(!canDrop(place, folder));
+    // A drop refused moves nothing.
+    const std::unique_ptr<QMimeData> data(model.mimeData({QModelIndex(layer)}));
+    model.dropMimeData(data.get(), Qt::MoveAction, 0, 0, a);
+    QCOMPARE(QModelIndex(layer).parent(), root);
+    // Saved and read back.
+    const QJsonArray json = model.toJson();
+    QString error;
+    QVERIFY2(model.fromJson(json, &error), qPrintable(error));
+    QCOMPARE(model.toJson(), json);
+    const QModelIndex readA = model.index(2, 0, model.projectRoot());
+    QCOMPARE(model.kmlKind(readA), ts::LayerTreeModel::KmlKind::Document);
+    QCOMPARE(model.kmlKind(model.index(0, 0, readA)),
+             ts::LayerTreeModel::KmlKind::Feature);
+  }
+
+  void insertionPoints()
+  {
+    ts::LayerTreeModel model;
+    model.setProjectRoot(QStringLiteral("Project"));
+    const QModelIndex root = model.projectRoot();
+    const QPersistentModelIndex folder =
+        model.addCollection(QStringLiteral("folder"));
+    const QPersistentModelIndex document =
+        model.addCollection(QStringLiteral("doc.kml"), folder);
+    const QPersistentModelIndex inside =
+        model.addCollection(QStringLiteral("inside"), document);
+    model.setKmlDocument(document);
+    const QPersistentModelIndex layer = model.addLayer(
+        imagery(QStringLiteral("a"), QStringLiteral("#ff0000")), folder, 1);
+    QModelIndex parent;
+    int32_t row = -1;
+    // Nothing selected: the top of the project.
+    model.insertionPoint(QModelIndex(), &parent, &row);
+    QCOMPARE(parent, root);
+    QCOMPARE(row, 0);
+    // A folder: its top. A layer: above it.
+    model.insertionPoint(folder, &parent, &row);
+    QCOMPARE(parent, QModelIndex(folder));
+    QCOMPARE(row, 0);
+    model.insertionPoint(layer, &parent, &row);
+    QCOMPARE(parent, QModelIndex(folder));
+    QCOMPARE(row, 1);
+    // KML, the document or inside it: above the document.
+    model.insertionPoint(inside, &parent, &row);
+    QCOMPARE(parent, QModelIndex(folder));
+    QCOMPARE(row, 0);
+    model.insertionPoint(document, &parent, &row);
+    QCOMPARE(parent, QModelIndex(folder));
+    QCOMPARE(row, 0);
+  }
+
+  void folderDirs()
+  {
+    ts::LayerTreeModel model;
+    const QModelIndex folder = model.addCollection(QStringLiteral("Survey"));
+    QVERIFY(
+        model.data(folder, ts::LayerTreeModel::DirRole).toString().isEmpty());
+    QVERIFY(model.setData(folder, QStringLiteral("data/Survey"),
+                          ts::LayerTreeModel::DirRole));
+    QSignalSpy renamed(&model, &ts::LayerTreeModel::renamed);
+    QVERIFY(model.setData(folder, QStringLiteral("Survey 2023")));
+    QCOMPARE(renamed.size(), 1);
+    QCOMPARE(renamed.at(0).at(1).toString(), QStringLiteral("Survey"));
+    // The same name again isn't a rename.
+    QVERIFY(model.setData(folder, QStringLiteral("Survey 2023")));
+    QCOMPARE(renamed.size(), 1);
+    const QJsonArray json = model.toJson();
+    QCOMPARE(json.at(0).toObject().value(QStringLiteral("dir")).toString(),
+             QStringLiteral("data/Survey"));
+    ts::LayerTreeModel read;
+    QString error;
+    QVERIFY2(read.fromJson(json, &error), qPrintable(error));
+    QCOMPARE(
+        read.data(read.index(0, 0), ts::LayerTreeModel::DirRole).toString(),
+        QStringLiteral("data/Survey"));
+  }
+
   void stackOrderAndGroups()
   {
     ts::LayerTreeModel model;

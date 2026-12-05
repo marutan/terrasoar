@@ -33,6 +33,16 @@ open project folder. The project file's JSON is described in
   Project (greyed out in it), Save Copy of Project As (`copyProject()`,
   data hard-linked where it can be), Restore Earlier Version (the
   backups, newest first).
+- The layer tree's top entry is the project's, named after it (renaming
+  it renames the project, not its folder). The tree's folders are the
+  data folder's: `ts::ProjectFolderSync` renames and moves the data on
+  disk as folders are renamed and entries moved
+  ([layer-model.md](layer-model.md#folders-on-disk)).
+- A folder's **Save as Project…** (`copyFolderAsProject()`) makes a new
+  project of what is in it: its folder on disk becomes the new project's
+  `data` (hard-linked or copied), paths in it are changed to match,
+  linked files are kept, and the view is the current one. The project
+  stays open.
 
 ## The folder
 

@@ -30,6 +30,7 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QApplication>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QEvent>
@@ -41,10 +42,13 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPersistentModelIndex>
 #include <QPointer>
 #include <QPushButton>
 #include <QSlider>
+#include <QStyledItemDelegate>
 #include <QToolButton>
 #include <QTreeView>
 #include <QUuid>
@@ -55,6 +59,129 @@
 
 namespace ts
 {
+
+namespace
+{
+
+/** Space between a KML document's name and its tag, in pixels. */
+constexpr int32_t kmlTagGap = 6;
+
+bool isKmlDocument(const QModelIndex& index)
+{
+  return index.data(LayerTreeModel::KmlKindRole).toInt() ==
+         static_cast<int32_t>(LayerTreeModel::KmlKind::Document);
+}
+
+/** A map pin: what marks a KML document's entry. */
+QIcon kmlIcon()
+{
+  QIcon icon;
+  for (const int32_t size : {16, 32}) {
+    QPixmap pixmap(size, size);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.scale(size / 16.0, size / 16.0);
+    QPainterPath pin;
+    pin.moveTo(8.0, 15.0);
+    pin.cubicTo(4.0, 10.0, 3.0, 8.0, 3.0, 6.0);
+    pin.arcTo(3.0, 1.0, 10.0, 10.0, 180.0, -180.0);
+    pin.cubicTo(13.0, 8.0, 12.0, 10.0, 8.0, 15.0);
+    painter.setPen(QPen(QColor(120, 30, 20), 1.0));
+    painter.setBrush(QColor(215, 60, 45));
+    painter.drawPath(pin);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(Qt::white);
+    painter.drawEllipse(QPointF(8.0, 6.0), 2.0, 2.0);
+    painter.end();
+    icon.addPixmap(pixmap);
+  }
+  return icon;
+}
+
+/**
+ * Draws the tree's entries; a KML document's with a pin and a greyed
+ * "KML" after its name (not part of the name). It has no signals or
+ * slots, and its text is the dock's, so it needs no Q_OBJECT.
+ */
+class LayerItemDelegate // clazy:exclude=missing-qobject-macro
+    : public QStyledItemDelegate
+{
+public:
+  explicit LayerItemDelegate(QObject* parent)
+      : QStyledItemDelegate(parent), m_icon(kmlIcon())
+  {
+  }
+
+  void paint(QPainter* painter, const QStyleOptionViewItem& option,
+             const QModelIndex& index) const override
+  {
+    QStyledItemDelegate::paint(painter, option, index);
+    if (!isKmlDocument(index)) {
+      return;
+    }
+    QStyleOptionViewItem item(option);
+    initStyleOption(&item, index);
+    const QStyle* style =
+        item.widget != nullptr ? item.widget->style() : QApplication::style();
+    const QRect text =
+        style->subElementRect(QStyle::SE_ItemViewItemText, &item, item.widget);
+    const int32_t used = std::min(
+        text.width(), item.fontMetrics.horizontalAdvance(item.text) + 2);
+    QRect tag = text;
+    tag.setLeft(text.left() + used + kmlTagGap);
+    painter->save();
+    painter->setClipRect(option.rect);
+    painter->setPen(item.palette.color(QPalette::Disabled, QPalette::Text));
+    painter->drawText(tag, Qt::AlignVCenter | Qt::AlignLeft, tagText());
+    painter->restore();
+  }
+
+  QSize sizeHint(const QStyleOptionViewItem& option,
+                 const QModelIndex& index) const override
+  {
+    QSize size = QStyledItemDelegate::sizeHint(option, index);
+    if (isKmlDocument(index)) {
+      size.rwidth() +=
+          kmlTagGap + option.fontMetrics.horizontalAdvance(tagText());
+    }
+    return size;
+  }
+
+protected:
+  void initStyleOption(QStyleOptionViewItem* option,
+                       const QModelIndex& index) const override
+  {
+    QStyledItemDelegate::initStyleOption(option, index);
+    if (!isKmlDocument(index)) {
+      return;
+    }
+    if (option->icon.isNull()) {
+      option->icon = m_icon;
+      option->features |= QStyleOptionViewItem::HasDecoration;
+    }
+    // Room for the tag: a long name is cut short before it.
+    const QStyle* style = option->widget != nullptr ? option->widget->style()
+                                                    : QApplication::style();
+    const int32_t room = style
+                             ->subElementRect(QStyle::SE_ItemViewItemText,
+                                              option, option->widget)
+                             .width() -
+                         kmlTagGap -
+                         option->fontMetrics.horizontalAdvance(tagText());
+    if (option->fontMetrics.horizontalAdvance(option->text) > room) {
+      option->text = option->fontMetrics.elidedText(
+          option->text, Qt::ElideRight, std::max(room, 0));
+    }
+  }
+
+private:
+  static QString tagText() { return LayerTreeDock::tr("KML"); }
+
+  QIcon m_icon;
+};
+
+} // namespace
 
 LayerTreeDock::LayerTreeDock(LayerTreeModel* model, QWidget* parent)
     : QDockWidget(parent), m_model(model)
@@ -68,6 +195,7 @@ LayerTreeDock::LayerTreeDock(LayerTreeModel* model, QWidget* parent)
   // Owned by the dock, so it outlives the view.
   m_view->setStyle(new DashCheckStyle(this));
   m_view->setModel(m_model);
+  m_view->setItemDelegate(new LayerItemDelegate(m_view));
   m_view->setHeaderHidden(true);
   // Every row is one line: positions are worked out, not measured row by
   // row (a file of 90,000 places switched took 20 seconds without it).
@@ -174,7 +302,7 @@ void LayerTreeDock::retranslateUi()
   m_addLayerMenu->setTitle(tr("Add Layer"));
   m_orderNote->setText(tr("Vector layers (shorelines, graticule) are always "
                           "drawn above imagery, in their order in the tree."));
-  m_addCollectionButton->setText(tr("Add &Collection"));
+  m_addCollectionButton->setText(tr("Add &Folder"));
   m_removeButton->setText(tr("&Remove"));
   m_opacityLabel->setText(tr("&Opacity:"));
   m_compositeBox->setText(tr("Composite as &group"));
@@ -187,28 +315,6 @@ void LayerTreeDock::retranslateUi()
   rebuildAddLayerMenu();
   updateControls();
 }
-
-namespace
-{
-
-/** Where a new entry goes: into a selected collection at its top, else
- *  just above the selected entry, else at the top of the tree. */
-void insertionPoint(const LayerTreeModel& model, const QModelIndex& current,
-                    QModelIndex* parent, int32_t* row)
-{
-  if (!current.isValid()) {
-    *parent = QModelIndex();
-    *row = 0;
-  } else if (model.data(current, LayerTreeModel::IsCollectionRole).toBool()) {
-    *parent = current;
-    *row = 0;
-  } else {
-    *parent = current.parent();
-    *row = current.row();
-  }
-}
-
-} // namespace
 
 void LayerTreeDock::rebuildAddLayerMenu()
 {
@@ -289,7 +395,7 @@ void LayerTreeDock::addPackCollection(const PackLayers& pack)
 {
   QModelIndex parent;
   int32_t row = 0;
-  insertionPoint(*m_model, m_view->currentIndex(), &parent, &row);
+  m_model->insertionPoint(m_view->currentIndex(), &parent, &row);
   const QModelIndex collection = m_model->addCollection(pack.name, parent, row);
   // The pack lists its layers bottom first, like the tree's draw order.
   for (const LayerDefinition& definition : pack.layers) {
@@ -309,7 +415,10 @@ void LayerTreeDock::updateControls()
 {
   const QModelIndex current = m_view->currentIndex();
   const bool selected = current.isValid();
-  m_removeButton->setEnabled(selected);
+  // The project's entry stays.
+  m_removeButton->setEnabled(
+      selected &&
+      !m_model->data(current, LayerTreeModel::IsProjectRootRole).toBool());
   m_opacitySlider->setEnabled(selected);
   const double opacity =
       selected ? m_model->data(current, LayerTreeModel::OpacityRole).toDouble()
@@ -336,7 +445,7 @@ void LayerTreeDock::addLayer(const LayerDefinition& definition)
 {
   QModelIndex parent;
   int32_t row = 0;
-  insertionPoint(*m_model, m_view->currentIndex(), &parent, &row);
+  m_model->insertionPoint(m_view->currentIndex(), &parent, &row);
   const QModelIndex added = m_model->addLayer(definition, parent, row);
   m_view->setCurrentIndex(added);
 }
@@ -367,9 +476,9 @@ void LayerTreeDock::addCollection()
 {
   QModelIndex parent;
   int32_t row = 0;
-  insertionPoint(*m_model, m_view->currentIndex(), &parent, &row);
+  m_model->insertionPoint(m_view->currentIndex(), &parent, &row);
   const QModelIndex added =
-      m_model->addCollection(tr("New Collection"), parent, row);
+      m_model->addCollection(tr("New Folder"), parent, row);
   m_view->setCurrentIndex(added);
   m_view->edit(added);
 }
@@ -474,7 +583,22 @@ QMenu* LayerTreeDock::contextMenu(const QModelIndex& index)
   if (time != nullptr) {
     m_contextMenu->addMenu(time);
   }
-  return m_contextMenu->isEmpty() ? nullptr : m_contextMenu;
+  // A folder where Add Folder would put one with this entry selected.
+  if (!m_contextMenu->isEmpty()) {
+    m_contextMenu->addSeparator();
+  }
+  QAction* addFolder = new QAction(tr("Add Folder"), m_contextMenu);
+  addFolder->setObjectName(QStringLiteral("addFolderAction"));
+  m_contextActions.emplace_back(addFolder);
+  const QPersistentModelIndex at(index);
+  connect(addFolder, &QAction::triggered, this, [this, at]() {
+    if (at.isValid()) {
+      m_view->setCurrentIndex(at);
+    }
+    addCollection();
+  });
+  m_contextMenu->addAction(addFolder);
+  return m_contextMenu;
 }
 
 QMenu* LayerTreeDock::timeMenu(const QModelIndex& index)

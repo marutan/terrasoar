@@ -282,6 +282,18 @@ void sendMouse(QWidget* widget, QEvent::Type type, QPointF position,
   QCoreApplication::sendEvent(widget, &event);
 }
 
+/** Returns row @p row at the top of the tree (in the project entry). */
+QModelIndex topRow(const ts::LayerTreeModel* model, int32_t row)
+{
+  return model->index(row, 0, model->projectRoot());
+}
+
+/** Returns the number of rows at the top of the tree. */
+int32_t topCount(const ts::LayerTreeModel* model)
+{
+  return model->rowCount(model->projectRoot());
+}
+
 /**
  * Returns the top-level entry of the KML file whose name ends
  * @p fileName (a collection, found by its children's source), or an
@@ -290,8 +302,8 @@ void sendMouse(QWidget* widget, QEvent::Type type, QPointF position,
 QModelIndex kmlFileEntry(const ts::LayerTreeModel& model,
                          const QString& fileName)
 {
-  for (int32_t row = 0; row < model.rowCount(); ++row) {
-    const QModelIndex file = model.index(row, 0);
+  for (int32_t row = 0; row < topCount(&model); ++row) {
+    const QModelIndex file = topRow(&model, row);
     for (int32_t c = 0; c < model.rowCount(file); ++c) {
       if (model.layerDefinition(model.index(c, 0, file))
               .source.value(QStringLiteral("path"))
@@ -308,8 +320,10 @@ QModelIndex kmlFileEntry(const ts::LayerTreeModel& model,
 QModelIndex childNamed(const ts::LayerTreeModel& model,
                        const QModelIndex& parent, const QString& name)
 {
-  for (int32_t row = 0; row < model.rowCount(parent); ++row) {
-    const QModelIndex child = model.index(row, 0, parent);
+  // The top of the tree: the project entry's.
+  const QModelIndex in = parent.isValid() ? parent : model.projectRoot();
+  for (int32_t row = 0; row < model.rowCount(in); ++row) {
+    const QModelIndex child = model.index(row, 0, in);
     if (model.data(child).toString() == name) {
       return child;
     }
@@ -875,6 +889,77 @@ private:
     QVERIFY(QFileInfo::exists(regionPath));
   }
 
+  /** projectTree(), continued: data moved with folders, Save as Project. */
+  void projectTreeData(ts::MainWindow* window,
+                       const QPersistentModelIndex& folder,
+                       const QString& parentDir)
+  {
+    ts::LayerTreeModel* model = window->layerModel();
+    QString error;
+    // A layer whose data is in the project moved into the folder: its file
+    // moves, and the project is saved at once.
+    const QDir project(window->projectStore()->projectDir());
+    QImage image(4, 4, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QVERIFY(image.save(project.filePath(QStringLiteral("data/map.png"))));
+    ts::LayerDefinition definition;
+    definition.id = QStringLiteral("user:map");
+    definition.type = ts::LayerType::Imagery;
+    definition.name = QStringLiteral("Map");
+    QJsonObject source;
+    source.insert(QStringLiteral("kind"), QStringLiteral("solid"));
+    source.insert(QStringLiteral("color"), QStringLiteral("#80ff0000"));
+    source.insert(QStringLiteral("path"), QStringLiteral("data/map.png"));
+    definition.source = source;
+    const QPersistentModelIndex layer =
+        model->addLayer(definition, model->projectRoot(), 1);
+    QVERIFY(model->moveNode(layer, folder, 0));
+    QVERIFY(QFileInfo::exists(
+        project.filePath(QStringLiteral("data/New Folder/map.png"))));
+    QFile saved(window->projectPath());
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    QVERIFY(saved.readAll().contains("\"data/New Folder/map.png\""));
+    // The folder saved as a project of its own: what is in it and its
+    // data; this project stays open.
+    const QString folderId =
+        model->data(folder, ts::LayerTreeModel::NodeIdRole).toString();
+    QVERIFY2(window->saveFolderAsProject(folderId, parentDir,
+                                         QStringLiteral("Folder only"), &error),
+             qPrintable(error));
+    const QString copyFile = QDir(parentDir).filePath(
+        QStringLiteral("Folder only/Folder only.terrasoar"));
+    const std::optional<ts::Project> copy = ts::loadProject(copyFile, &error);
+    if (!copy) {
+      QFAIL(qPrintable(error));
+    }
+    QCOMPARE(copy->layers.size(), 1);
+    QVERIFY(QJsonDocument(copy->layers).toJson().contains("\"data/map.png\""));
+    QVERIFY(QFileInfo::exists(QDir(QFileInfo(copyFile).absolutePath())
+                                  .filePath(QStringLiteral("data/map.png"))));
+    QCOMPARE(window->projectPath(),
+             QDir(parentDir).filePath(QStringLiteral("Field/Field.terrasoar")));
+    // Offered for folders only.
+    QMenu* menu = window->findChild<ts::LayerTreeDock*>()->contextMenu(folder);
+    QVERIFY(menu != nullptr && menu->findChild<QAction*>(QStringLiteral(
+                                   "saveFolderAsProjectAction")) != nullptr);
+    menu = window->findChild<ts::LayerTreeDock*>()->contextMenu(layer);
+    if (menu == nullptr) {
+      QFAIL("no menu");
+    }
+    QVERIFY(menu->findChild<QAction*>(
+                QStringLiteral("saveFolderAsProjectAction")) == nullptr);
+    // Add Folder there: above the layer, in the folder.
+    QAction* addFolder =
+        menu->findChild<QAction*>(QStringLiteral("addFolderAction"));
+    if (addFolder == nullptr) {
+      QFAIL("no Add Folder");
+    }
+    addFolder->trigger();
+    QCOMPARE(model->rowCount(folder), 2);
+    QCOMPARE(model->data(model->index(0, 0, folder)).toString(),
+             QStringLiteral("New Folder"));
+  }
+
   // NOLINTNEXTLINE(readability-redundant-access-specifiers): Qt's slots marker
 private slots:
   void initTestCase()
@@ -904,16 +989,16 @@ private slots:
       ts::MainWindow window;
       QCOMPARE(window.basePackDirectory(), QDir::cleanPath(m_basePack.path()));
       const ts::LayerTreeModel* model = window.layerModel();
-      QCOMPARE(model->rowCount(), 4);
+      QCOMPARE(topCount(model), 4);
       const QStringList expected = {QStringLiteral("builtin:graticule"),
                                     QStringLiteral("builtin:shoreline"),
                                     QStringLiteral("builtin:bluemarble"),
                                     QStringLiteral("builtin:terrain")};
       for (int32_t row = 0; row < 4; ++row) {
-        QCOMPARE(model->layerDefinition(model->index(row, 0)).id,
+        QCOMPARE(model->layerDefinition(topRow(model, row)).id,
                  expected.at(row));
       }
-      QCOMPARE(model->data(model->index(3, 0), Qt::CheckStateRole).toInt(),
+      QCOMPARE(model->data(topRow(model, 3), Qt::CheckStateRole).toInt(),
                static_cast<int32_t>(Qt::Unchecked));
       ts::GlobeView* globe = globeOf(window);
       if (globe != nullptr) {
@@ -958,9 +1043,9 @@ private slots:
       ts::MainWindow window;
       QVERIFY(window.basePackState() == ts::MainWindow::BasePackState::Missing);
       // The checkerboard under the graticule.
-      QCOMPARE(window.layerModel()->rowCount(), 2);
+      QCOMPARE(topCount(window.layerModel()), 2);
       QCOMPARE(window.layerModel()
-                   ->layerDefinition(window.layerModel()->index(1, 0))
+                   ->layerDefinition(topRow(window.layerModel(), 1))
                    .id,
                QStringLiteral("builtin:checkerboard"));
       QVERIFY(window.findChild<QLabel*>(QStringLiteral("statusLabel"))
@@ -1392,7 +1477,7 @@ private slots:
     }
     // A new project shows the graticule and shoreline over Blue Marble
     // (and the terrain, off), and the dock says vectors stay above imagery.
-    QCOMPARE(model->rowCount(), 4);
+    QCOMPARE(topCount(model), 4);
     QVERIFY(!window.findChild<QLabel*>(QStringLiteral("layerOrderNote"))
                  ->text()
                  .isEmpty());
@@ -1403,7 +1488,7 @@ private slots:
     }
     // Hiding a layer takes it off the globe at once (the next frame), and
     // its attribution with it.
-    const QModelIndex shoreline = model->index(1, 0);
+    const QModelIndex shoreline = topRow(model, 1);
     model->setData(shoreline, Qt::Unchecked, Qt::CheckStateRole);
     if (globe != nullptr) {
       QCOMPARE(globe->vectorLayerCount(), 1);
@@ -1411,7 +1496,7 @@ private slots:
                QStringList{QStringLiteral("Fixture imagery")});
     }
     model->setData(shoreline, Qt::Checked, Qt::CheckStateRole);
-    const QModelIndex layer = model->index(2, 0);
+    const QModelIndex layer = topRow(model, 2);
     model->setData(layer, Qt::Unchecked, Qt::CheckStateRole);
     if (globe != nullptr) {
       QCOMPARE(globe->imageryLayerCount(), 0);
@@ -1424,13 +1509,12 @@ private slots:
              0.4);
     // A collection goes above the selected layer; remove takes it away.
     addCollection->click();
-    QCOMPARE(model->rowCount(), 5);
-    QVERIFY(
-        model->data(model->index(2, 0), ts::LayerTreeModel::IsCollectionRole)
-            .toBool());
-    view->setCurrentIndex(model->index(2, 0));
+    QCOMPARE(topCount(model), 5);
+    QVERIFY(model->data(topRow(model, 2), ts::LayerTreeModel::IsCollectionRole)
+                .toBool());
+    view->setCurrentIndex(topRow(model, 2));
     remove->click();
-    QCOMPARE(model->rowCount(), 4);
+    QCOMPARE(topCount(model), 4);
   }
 
   void terrainLayer()
@@ -1441,7 +1525,7 @@ private slots:
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     ts::LayerTreeModel* model = window.layerModel();
-    const QModelIndex terrain = model->index(model->rowCount() - 1, 0);
+    const QModelIndex terrain = topRow(model, topCount(model) - 1);
     QCOMPARE(model->layerDefinition(terrain).id,
              QStringLiteral("builtin:terrain"));
     QAction* triple =
@@ -1479,9 +1563,9 @@ private slots:
     QVERIFY(!ts::terrainHillshade(model->layerDefinition(terrain)));
     QVERIFY(!hillshade->isChecked());
     // Without an elevation layer the menu is off.
-    const int32_t rows = model->rowCount();
+    const int32_t rows = topCount(model);
     QVERIFY(model->removeNode(terrain));
-    QCOMPARE(model->rowCount(), rows - 1);
+    QCOMPARE(topCount(model), rows - 1);
     QVERIFY(!triple->isEnabled() && !hillshade->isEnabled());
     if (globe != nullptr) {
       QVERIFY(!globe->terrainShown());
@@ -1499,12 +1583,12 @@ private slots:
     QVERIFY(window.findChild<QAction*>(QStringLiteral("addImageryAction")));
     QVERIFY(window.findChild<QAction*>(QStringLiteral("addImageryFileAction")));
     ts::LayerTreeModel* model = window.layerModel();
-    const int32_t rows = model->rowCount();
+    const int32_t rows = topCount(model);
     QString error;
     QVERIFY(window.addImageryLayer(
         QStringLiteral(TS_TEST_DATA_DIR "/rpf/zone2/RPF/A.TOC"), &error));
-    QCOMPARE(model->rowCount(), rows + 1);
-    const QModelIndex added = model->index(0, 0);
+    QCOMPARE(topCount(model), rows + 1);
+    const QModelIndex added = topRow(model, 0);
     const ts::LayerDefinition definition = model->layerDefinition(added);
     QCOMPARE(definition.type, ts::LayerType::Imagery);
     QCOMPARE(definition.name, QStringLiteral("zone2"));
@@ -1516,7 +1600,7 @@ private slots:
     QVERIFY(!window.addImageryLayer(
         QStringLiteral(TS_TEST_DATA_DIR "/sample.wkt"), &error));
     QVERIFY(error.contains(QLatin1String("sample.wkt")));
-    QCOMPARE(model->rowCount(), rows + 1);
+    QCOMPARE(topCount(model), rows + 1);
   }
 
   void elevationFileLayer()
@@ -1540,11 +1624,11 @@ private slots:
     QVERIFY(!ellipsoidal->isChecked());
 
     ts::LayerTreeModel* model = window.layerModel();
-    const int32_t rows = model->rowCount();
+    const int32_t rows = topCount(model);
     window.addElevationLayer(dem, QStringLiteral("ellipsoid"));
-    QCOMPARE(model->rowCount(), rows + 1);
+    QCOMPARE(topCount(model), rows + 1);
     // Above the terrain (at the bottom), so it takes priority.
-    const QModelIndex added = model->index(rows - 1, 0);
+    const QModelIndex added = topRow(model, rows - 1);
     const ts::LayerDefinition definition = model->layerDefinition(added);
     QCOMPARE(definition.type, ts::LayerType::Elevation);
     QCOMPARE(definition.name, QStringLiteral("hills"));
@@ -1552,7 +1636,7 @@ private slots:
              QStringLiteral("file"));
     QCOMPARE(model->data(added, Qt::CheckStateRole).toInt(),
              static_cast<int32_t>(Qt::Checked));
-    QCOMPARE(model->layerDefinition(model->index(rows, 0)).id,
+    QCOMPARE(model->layerDefinition(topRow(model, rows)).id,
              QStringLiteral("builtin:terrain"));
 
     ts::GlobeView* globe = globeOf(window);
@@ -1832,7 +1916,7 @@ private slots:
       QCOMPARE(window.projectPath(), defaultFile);
       QCOMPARE(window.windowTitle(), QStringLiteral("default"));
       // The default project has the default layers.
-      QVERIFY(window.layerModel()->rowCount() >= 2);
+      QVERIFY(topCount(window.layerModel()) >= 2);
       // Open Default Project is off in the default project.
       QAction* openDefault = window.findChild<QAction*>(
           QStringLiteral("openDefaultProjectAction"));
@@ -1908,6 +1992,102 @@ private slots:
     QVERIFY(dialog.okButton()->isEnabled());
     QCOMPARE(dialog.name(), QStringLiteral("New: one"));
     QCOMPARE(dialog.location(), QDir::cleanPath(dir.path()));
+  }
+
+  void projectTree()
+  {
+    QTemporaryDir dir;
+    ts::MainWindow window;
+    QString error;
+    QVERIFY2(window.newProject(dir.path(), QStringLiteral("Field"), &error),
+             qPrintable(error));
+    ts::LayerTreeModel* model = window.layerModel();
+    const QPersistentModelIndex root = model->projectRoot();
+    // The project's entry, named after it, holds everything.
+    QCOMPARE(model->rowCount(), 1);
+    QCOMPARE(model->data(root).toString(), QStringLiteral("Field"));
+    QCOMPARE(window.windowTitle(), QStringLiteral("Field"));
+    // Renamed there: the project's name, not its folder's.
+    QVERIFY(model->setData(root, QStringLiteral("Field work")));
+    QCOMPARE(window.windowTitle(), QStringLiteral("Field work"));
+    model->setData(root, Qt::Unchecked, Qt::CheckStateRole);
+    QVERIFY2(window.saveProject(&error), qPrintable(error));
+    QCOMPARE(window.projectPath(),
+             dir.filePath(QStringLiteral("Field/Field.terrasoar")));
+    std::optional<ts::Project> saved =
+        ts::loadProject(window.projectPath(), &error);
+    if (!saved) {
+      QFAIL(qPrintable(error));
+    }
+    QCOMPARE(saved->name, QStringLiteral("Field work"));
+    QCOMPARE(saved->root.value(QStringLiteral("visible")).toBool(true), false);
+    model->setData(root, Qt::Checked, Qt::CheckStateRole);
+    // Add Folder: into the project; its entry can't be removed.
+    QTreeView* view =
+        window.findChild<QTreeView*>(QStringLiteral("layerTreeView"));
+    QPushButton* addFolder =
+        window.findChild<QPushButton*>(QStringLiteral("addCollectionButton"));
+    QPushButton* remove =
+        window.findChild<QPushButton*>(QStringLiteral("removeLayerButton"));
+    if (view == nullptr || addFolder == nullptr || remove == nullptr) {
+      QFAIL("layer dock widgets missing");
+    }
+    QVERIFY(addFolder->text().contains(QStringLiteral("Folder")));
+    view->setCurrentIndex(root);
+    QVERIFY(!remove->isEnabled());
+    addFolder->click();
+    const QPersistentModelIndex folder = topRow(model, 0);
+    QCOMPARE(model->data(folder).toString(), QStringLiteral("New Folder"));
+    QVERIFY(remove->isEnabled());
+    projectTreeData(&window, folder, dir.path());
+  }
+
+  void kmlStaysTogether()
+  {
+    if (!ts::GlobeView::isOpenGlAvailable()) {
+      QSKIP("No OpenGL view on this platform.");
+    }
+    // A KML document's entries are KML; nothing else goes in among them,
+    // and what is added with KML selected goes above the document.
+    ts::MainWindow window;
+    QString error;
+    QVERIFY2(
+        window.openFile(QStringLiteral(TS_TEST_DATA_DIR "/kml/everything.kml"),
+                        &error),
+        qPrintable(error));
+    ts::LayerTreeModel* model = window.layerModel();
+    const QPersistentModelIndex document = topRow(model, 0);
+    QCOMPARE(model->kmlKind(document), ts::LayerTreeModel::KmlKind::Document);
+    const QPersistentModelIndex shapes = model->index(0, 0, document);
+    QCOMPARE(model->kmlKind(shapes), ts::LayerTreeModel::KmlKind::Feature);
+    QCOMPARE(model->kmlKind(topRow(model, 1)),
+             ts::LayerTreeModel::KmlKind::None);
+    ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();
+    QPushButton* addFolder =
+        window.findChild<QPushButton*>(QStringLiteral("addCollectionButton"));
+    if (dock == nullptr || addFolder == nullptr) {
+      QFAIL("layer dock missing");
+    }
+    dock->setCurrentIndex(shapes);
+    addFolder->click();
+    QCOMPARE(model->data(topRow(model, 0)).toString(),
+             QStringLiteral("New Folder"));
+    QCOMPARE(model->kmlKind(topRow(model, 0)),
+             ts::LayerTreeModel::KmlKind::None);
+    QCOMPARE(QModelIndex(document), topRow(model, 1));
+    // A second document opened with KML selected: beside, not inside.
+    dock->setCurrentIndex(shapes);
+    QVERIFY2(
+        window.openFile(QStringLiteral(TS_TEST_DATA_DIR "/kml/everything.kml"),
+                        &error),
+        qPrintable(error));
+    QCOMPARE(model->kmlKind(topRow(model, 1)),
+             ts::LayerTreeModel::KmlKind::Document);
+    QCOMPARE(QModelIndex(document), topRow(model, 2));
+    // Saved and opened again, the marks stay.
+    const QJsonArray layers = model->toJson();
+    QCOMPARE(layers.at(2).toObject().value(QStringLiteral("kml")).toString(),
+             QStringLiteral("document"));
   }
 
   void projectCopyAndRestore()
@@ -3571,7 +3751,7 @@ private slots:
     QCOMPARE(window.timeBar()->timeText(), QStringLiteral("2026-11-05"));
 
     // The layer's Time menu fixes it at a day; the clock no longer moves it.
-    const QModelIndex layer = window.layerModel()->index(0, 0);
+    const QModelIndex layer = topRow(window.layerModel(), 0);
     QMenu* menu = window.findChild<ts::LayerTreeDock*>()->timeMenu(layer);
     if (!menu) {
       QFAIL("menu is missing");
@@ -3778,7 +3958,7 @@ private slots:
     QVERIFY2(window.openFile(path, &error), qPrintable(error));
     const int64_t openMs = timer.restart();
     ts::LayerTreeModel* model = window.layerModel();
-    const QModelIndex document = model->index(0, 0);
+    const QModelIndex document = topRow(model, 0);
     QCOMPARE(model->data(document).toString(), QStringLiteral("Many"));
     QCOMPARE(model->rowCount(document), folders);
     QCOMPARE(model->rowCount(model->index(folders - 1, 0, document)), each);
@@ -3863,7 +4043,7 @@ private slots:
     ts::MainWindow window;
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    const int32_t before = window.layerModel()->rowCount();
+    const int32_t before = topCount(window.layerModel());
     QString error;
     QVERIFY(!window.openFile(
         QStringLiteral(TS_TEST_DATA_DIR "/kml/nothing.kml"), &error));
@@ -3873,8 +4053,8 @@ private slots:
                         &error),
         qPrintable(error));
     ts::LayerTreeModel* model = window.layerModel();
-    QCOMPARE(model->rowCount(), before + 1);
-    const QModelIndex document = model->index(0, 0);
+    QCOMPARE(topCount(model), before + 1);
+    const QModelIndex document = topRow(model, 0);
     QCOMPARE(model->data(document).toString(), QStringLiteral("Everything"));
     QVERIFY(
         model->data(document, ts::LayerTreeModel::IsCollectionRole).toBool());
@@ -3982,7 +4162,7 @@ private slots:
     QVERIFY2(window.openFile(
                  QStringLiteral(TS_TEST_DATA_DIR "/kml/archive.kmz"), &error),
              qPrintable(error));
-    QCOMPARE(model->data(model->index(0, 0)).toString(),
+    QCOMPARE(model->data(topRow(model, 0)).toString(),
              QStringLiteral("In an archive"));
     const QJsonObject state = window.stateReport();
     QVERIFY(state.value(QStringLiteral("layers"))
@@ -4162,7 +4342,7 @@ private slots:
                         &error),
         qPrintable(error));
     ts::LayerTreeModel* model = window.layerModel();
-    const QModelIndex document = model->index(0, 0);
+    const QModelIndex document = topRow(model, 0);
     QStringList names;
     QModelIndex picture;
     QModelIndex legend;
@@ -4219,7 +4399,7 @@ private slots:
                              &error),
              qPrintable(error));
     ts::LayerTreeModel* model = window.layerModel();
-    const QModelIndex document = model->index(0, 0);
+    const QModelIndex document = topRow(model, 0);
     QCOMPARE(model->rowCount(document), 4);
     const QModelIndex local = model->index(0, 0, document);
     const QModelIndex london = model->index(1, 0, document);
@@ -4313,7 +4493,7 @@ private slots:
     QString error;
     QVERIFY2(window.openFile(path, &error), qPrintable(error));
     ts::LayerTreeModel* model = window.layerModel();
-    const QModelIndex link = model->index(0, 0);
+    const QModelIndex link = topRow(model, 0);
     QCOMPARE(model->data(link).toString(), QStringLiteral("Web"));
     QVERIFY(QTest::qWaitFor([&]() { return model->rowCount(link) == 1; }));
     QCOMPARE(model->rowCount(link), 1);
@@ -4334,7 +4514,7 @@ private slots:
         return ts::test::mockResponse(503, QByteArrayLiteral("down"));
       });
       QVERIFY2(offline.openFile(path, &error), qPrintable(error));
-      const QModelIndex copied = offline.layerModel()->index(0, 0);
+      const QModelIndex copied = topRow(offline.layerModel(), 0);
       QVERIFY(QTest::qWaitFor(
           [&]() { return offline.layerModel()->rowCount(copied) == 1; }));
       QCOMPARE(offline.layerModel()->rowCount(copied), 1);
@@ -4386,7 +4566,7 @@ private slots:
       return found;
     };
     ts::LayerTreeModel* model = window.layerModel();
-    const QModelIndex times = model->index(1, 0, model->index(0, 0));
+    const QModelIndex times = model->index(1, 0, topRow(model, 0));
     QCOMPARE(model->data(times).toString(), QStringLiteral("Times and places"));
     const std::function<void(int32_t)> switchOn = [&](int32_t row) {
       model->setData(model->index(row, 0, times), Qt::Checked,
@@ -4441,7 +4621,7 @@ private slots:
                         &error),
         qPrintable(error));
     ts::LayerTreeModel* model = window.layerModel();
-    const QModelIndex document = model->index(0, 0);
+    const QModelIndex document = topRow(model, 0);
     const QString documentId =
         model->data(document, ts::LayerTreeModel::NodeIdRole).toString();
     const std::optional<ts::KmlDocument> whole =
@@ -4517,7 +4697,7 @@ private slots:
     QVERIFY2(window.openFile(path, &error), qPrintable(error));
     ticker.stop();
     QVERIFY2(ticks >= 5, qPrintable(QString::number(ticks)));
-    QCOMPARE(window.layerModel()->data(window.layerModel()->index(0, 0)),
+    QCOMPARE(window.layerModel()->data(topRow(window.layerModel(), 0)),
              QVariant(QStringLiteral("Large")));
     ts::GlobeView* view = window.findChild<ts::GlobeView*>();
     QVERIFY(view != nullptr);
@@ -4621,8 +4801,8 @@ private slots:
     }
     const std::function<QModelIndex(const QString&)> find =
         [model](const QString& id) {
-          for (int32_t row = 0; row < model->rowCount(); ++row) {
-            const QModelIndex index = model->index(row, 0);
+          for (int32_t row = 0; row < topCount(model); ++row) {
+            const QModelIndex index = topRow(model, row);
             if (model->layerDefinition(index).id == id) {
               return index;
             }
@@ -4709,10 +4889,10 @@ private slots:
     QVERIFY(found);
     // An imagery layer has no such action.
     QModelIndex imagery;
-    for (int32_t row = 0; row < model->rowCount(); ++row) {
-      if (model->layerDefinition(model->index(row, 0)).type ==
+    for (int32_t row = 0; row < topCount(model); ++row) {
+      if (model->layerDefinition(topRow(model, row)).type ==
           ts::LayerType::Imagery) {
-        imagery = model->index(row, 0);
+        imagery = topRow(model, row);
       }
     }
     QVERIFY(imagery.isValid());
@@ -4755,7 +4935,7 @@ private slots:
     QString error;
     QVERIFY2(window.openFile(path, &error), qPrintable(error));
     ts::LayerTreeModel* model = window.layerModel();
-    const QModelIndex document = model->index(0, 0);
+    const QModelIndex document = topRow(model, 0);
     QCOMPARE(model->data(document).toString(), QStringLiteral("Items"));
     const QModelIndex few = model->index(0, 0, document);
     QCOMPARE(model->rowCount(few), 3);
@@ -4809,7 +4989,7 @@ private slots:
     renamed.name = QStringLiteral("Beta");
     QVERIFY(window.setKmlEntryFeature(alphaId, renamed, std::nullopt));
     // The document's entries, made again from the editable copy.
-    const QModelIndex edited = model->index(0, 0);
+    const QModelIndex edited = topRow(model, 0);
     const QModelIndex editedFew = model->index(0, 0, edited);
     QCOMPARE(model->data(model->index(0, 0, editedFew)).toString(),
              QStringLiteral("Beta"));
@@ -4825,7 +5005,7 @@ private slots:
 
     // Choosing an element's entry in the tree selects the element.
     const QModelIndex path2 =
-        model->index(1, 0, model->index(0, 0, model->index(0, 0)));
+        model->index(1, 0, model->index(0, 0, topRow(model, 0)));
     dock->setCurrentIndex(path2);
     QCOMPARE(window.selectedKmlFeature(),
              std::optional<QString>(QStringLiteral("0.1")));
@@ -4857,7 +5037,7 @@ private slots:
     ts::LayerTreeModel* model = window.layerModel();
     const QString key = window.newKmlDocument();
     QVERIFY(!key.isEmpty());
-    QCOMPARE(model->data(model->index(0, 0)).toString(),
+    QCOMPARE(model->data(topRow(model, 0)).toString(),
              QStringLiteral("Untitled"));
     ts::KmlEditDocument* document = window.kmlEditDocument(key);
     QVERIFY(document != nullptr);
@@ -4911,7 +5091,7 @@ private slots:
     QVERIFY(window.addKmlFolder());
     ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();
     QVERIFY(dock != nullptr);
-    const QModelIndex root = model->index(0, 0);
+    const QModelIndex root = topRow(model, 0);
     QModelIndex folder;
     for (int32_t i = 0; i < model->rowCount(root); ++i) {
       if (model->data(model->index(i, 0, root)).toString() ==
@@ -5043,7 +5223,7 @@ private slots:
     QVERIFY2(!project.isEmpty(), qPrintable(error));
     ts::MainWindow again;
     QVERIFY2(again.openProject(project, &error), qPrintable(error));
-    const QModelIndex reopened = again.layerModel()->index(0, 0);
+    const QModelIndex reopened = topRow(again.layerModel(), 0);
     QCOMPARE(again.layerModel()->data(reopened).toString(),
              QStringLiteral("Untitled"));
     QVERIFY(again.layerModel()->rowCount(reopened) >= 4);
@@ -5188,12 +5368,12 @@ private slots:
     QVERIFY2(window.openFile(path, &error), qPrintable(error));
     ts::LayerTreeModel* model = window.layerModel();
     const QString rootId =
-        model->data(model->index(0, 0), ts::LayerTreeModel::NodeIdRole)
+        model->data(topRow(model, 0), ts::LayerTreeModel::NodeIdRole)
             .toString();
     // Its menu offers editing; then it is editable.
     ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();
     QVERIFY(dock != nullptr);
-    QMenu* menu = dock->contextMenu(model->index(0, 0));
+    QMenu* menu = dock->contextMenu(topRow(model, 0));
     QVERIFY(menu != nullptr && menu->findChild<QAction*>(QStringLiteral(
                                    "editKmlNodeAction")) != nullptr);
     const QString key = window.editKmlDocument(rootId);
@@ -5201,7 +5381,7 @@ private slots:
     ts::KmlEditDocument* document = window.kmlEditDocument(key);
     QCOMPARE(document->filePath(), path);
     QCOMPARE(window.editKmlDocument(
-                 model->data(model->index(0, 0), ts::LayerTreeModel::NodeIdRole)
+                 model->data(topRow(model, 0), ts::LayerTreeModel::NodeIdRole)
                      .toString()),
              key);
     ts::KmlFeature point =
@@ -5217,7 +5397,7 @@ private slots:
     QVERIFY(written.contains(QLatin1String("atom:author")));
     QVERIFY(written.contains(QLatin1String("<PhotoOverlay>")));
     // Shapes dragged into Times and places.
-    const QModelIndex root = model->index(0, 0);
+    const QModelIndex root = topRow(model, 0);
     QModelIndex shapes;
     QModelIndex times;
     for (int32_t i = 0; i < model->rowCount(root); ++i) {
@@ -5298,17 +5478,16 @@ private slots:
          {QStringLiteral("application/json"), QStringLiteral("text/html"),
           QStringLiteral("text/plain")}) {
       // Asked about (-2.3, 51.4) at about 0.01° a pixel.
-      QJsonObject source =
-          window.layerModel()
-              ->layerDefinition(window.layerModel()->index(0, 0))
-              .source;
+      QJsonObject source = window.layerModel()
+                               ->layerDefinition(topRow(window.layerModel(), 0))
+                               .source;
       QJsonObject info = source.value(QStringLiteral("featureInfo")).toObject();
       info.insert(QStringLiteral("format"), format);
       source.insert(QStringLiteral("featureInfo"), info);
-      ts::LayerDefinition changed = window.layerModel()->layerDefinition(
-          window.layerModel()->index(0, 0));
+      ts::LayerDefinition changed =
+          window.layerModel()->layerDefinition(topRow(window.layerModel(), 0));
       changed.source = source;
-      window.layerModel()->setLayerDefinition(window.layerModel()->index(0, 0),
+      window.layerModel()->setLayerDefinition(topRow(window.layerModel(), 0),
                                               changed);
       QCOMPARE(window.identifyAt(ts::LonLat{-2.3, 51.4}, 0.01), 1);
       ts::FeatureInfoWindow* results = window.featureInfoWindow();
@@ -5788,11 +5967,11 @@ private slots:
                                  QStringLiteral("Test Roads"),
                                  QStringLiteral("Test Places")}));
     ts::LayerTreeModel* model = window.layerModel();
-    const int32_t before = model->rowCount();
+    const int32_t before = topCount(model);
     const QList<QAction*> menuActions = menu->actions();
     menuActions.front()->trigger();
-    QCOMPARE(model->rowCount(), before + 1);
-    const QModelIndex collection = model->index(0, 0);
+    QCOMPARE(topCount(model), before + 1);
+    const QModelIndex collection = topRow(model, 0);
     QVERIFY(
         model->data(collection, ts::LayerTreeModel::IsCollectionRole).toBool());
     QCOMPARE(model->data(collection, Qt::DisplayRole).toString(),
@@ -5980,7 +6159,7 @@ private slots:
     ts::MainWindow window;
     QString error;
     QVERIFY2(window.openFile(path, &error), qPrintable(error));
-    const QModelIndex layer = window.layerModel()->index(0, 0);
+    const QModelIndex layer = topRow(window.layerModel(), 0);
     QCOMPARE(layer.data().toString(), QStringLiteral("flights-aircraft"));
     ts::AircraftLayers* aircraft = window.aircraft();
     QVERIFY(QTest::qWaitFor([&]() { return aircraft->drawn().size() == 3; },
@@ -6235,7 +6414,7 @@ private slots:
     ts::MainWindow window;
     QString error;
     QVERIFY2(window.openFile(path, &error), qPrintable(error));
-    const QModelIndex layer = window.layerModel()->index(0, 0);
+    const QModelIndex layer = topRow(window.layerModel(), 0);
     const QString nodeId =
         layer.data(ts::LayerTreeModel::NodeIdRole).toString();
     QCOMPARE(layer.data().toString(), QStringLiteral("harbour-tagged"));
@@ -6368,7 +6547,7 @@ private slots:
     ts::MainWindow window;
     QString error;
     QVERIFY2(window.openProject(project, &error), qPrintable(error));
-    const QModelIndex layer = window.layerModel()->index(0, 0);
+    const QModelIndex layer = topRow(window.layerModel(), 0);
     QVERIFY(ts::VesselSource::isVessels(
         window.layerModel()->layerDefinition(layer).source));
   }
@@ -6388,7 +6567,7 @@ private slots:
         QDateTime(QDate(2026, 11, 20), QTime(5, 0), QTimeZone::utc()));
     QString error;
     QVERIFY2(window.openFile(path, &error), qPrintable(error));
-    const QModelIndex layer = window.layerModel()->index(0, 0);
+    const QModelIndex layer = topRow(window.layerModel(), 0);
     QCOMPARE(layer.data().toString(), QStringLiteral("stations"));
     const QString nodeId =
         layer.data(ts::LayerTreeModel::NodeIdRole).toString();
@@ -6884,7 +7063,7 @@ private slots:
     QVERIFY2(window.openFile(path, &error), qPrintable(error));
     ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();
     QVERIFY(dock != nullptr);
-    const QModelIndex layer = window.layerModel()->index(0, 0);
+    const QModelIndex layer = topRow(window.layerModel(), 0);
     for (int32_t i = 0; i < 5; ++i) {
       QMenu* menu = dock->contextMenu(layer);
       if (menu == nullptr) {
@@ -7160,8 +7339,8 @@ private slots:
              QStringLiteral("My tiles"));
     // Built-in imagery and terrain have it too; vector layers and
     // collections do not.
-    for (int32_t row = 0; row < model->rowCount(); ++row) {
-      const QModelIndex other = model->index(row, 0);
+    for (int32_t row = 0; row < topCount(model); ++row) {
+      const QModelIndex other = topRow(model, row);
       QMenu* menu = dock->contextMenu(other);
       const bool offered =
           menu != nullptr &&
@@ -7339,7 +7518,7 @@ private slots:
     QVERIFY(QTest::qWaitFor([&]() { return aircraft->labels().size() == 3; },
                             10000));
     QCOMPARE(aircraft->labels().front().labelScale, 0.85);
-    const QModelIndex index = window.layerModel()->index(0, 0);
+    const QModelIndex index = topRow(window.layerModel(), 0);
     ts::LayerDefinition definition =
         window.layerModel()->layerDefinition(index);
     ts::AircraftStyle style = ts::AircraftStyle::fromJson(definition.style);

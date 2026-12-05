@@ -11,8 +11,10 @@ Soar shows them on the globe and the flat maps.
 - drag files onto the window, or
 - open them from your file manager with Open With → Terra Soar.
 
-The file appears at the top of the Layers panel as a collection named
-after its document. Each of its folders is a collection inside it, in the
+The file appears in the Layers panel where you are (at the top, or above
+or in what you had selected, never inside another KML file) as a folder
+named after its document, marked with a pin and a grey **KML**. Each of
+its folders is a folder inside it, in the
 same order, and each place, path and area is an entry of its own, named
 as in the file (or **Placemark**, **Path** or **Polygon** if it has no
 name). Tick and untick them as any layer; things the file hides start

@@ -117,6 +117,7 @@ HEADERS += \
     include/ts/packs/packlibrary.h \
     include/ts/packs/packmanifest.h \
     include/ts/perf/processstats.h \
+    include/ts/project/projectfoldersync.h \
     include/ts/project/projectstore.h \
     include/ts/projection/arc.h \
     include/ts/projection/azimuthal.h \
@@ -258,6 +259,7 @@ SOURCES += \
     src/packs/packlibrary.cpp \
     src/packs/packmanifest.cpp \
     src/perf/processstats.cpp \
+    src/project/projectfoldersync.cpp \
     src/project/projectstore.cpp \
     src/projection/arc.cpp \
     src/projection/azimuthal.cpp \

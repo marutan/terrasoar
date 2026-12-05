@@ -1,9 +1,10 @@
 # Layers and projects
 
 The **Layers** list (on the left; View → Layers shows it again if closed)
-holds everything the globe can show. Tick a layer to show it, untick it to
-hide it. Drag layers to change their order: higher in the list is drawn
-on top.
+holds everything the globe can show. Its top entry is the open project,
+named after it; everything else is in it. Tick a layer to show it, untick
+it to hide it. Drag layers to change their order: higher in the list is
+drawn on top.
 
 ## Built-in layers
 
@@ -61,22 +62,40 @@ they are a little softer than the file, most of all near the poles.
 Vector layers (shoreline, graticule) are always drawn above imagery, in
 their order in the list.
 
-## Collections
+## Folders
 
-**Add Collection** makes a folder for layers. Ticking or unticking a
-collection does the same to everything in it. When some of its layers are
-on and some off, its box shows a dash; clicking the dash turns everything
-in it on. Its opacity fades all of its layers. **Composite as
-group** draws a collection's layers together first and fades the result
-as one picture, so overlapping layers don't show through each other.
+**Add Folder** (also on the right-click menu) makes a folder for layers,
+at the top of the folder you selected, or above the entry you selected.
+Ticking or unticking a folder does the same to everything in it. When
+some of its layers are on and some off, its box shows a dash; clicking
+the dash turns everything in it on. Its opacity fades all of its layers.
+**Composite as group** draws a folder's layers together first and fades
+the result as one picture, so overlapping layers don't show through each
+other.
+
+The project's `data` folder has the same folders as the list: data that
+belongs to the project is kept in the folder of the folder it is in.
+Renaming a folder, or moving it or a layer to another folder, renames or
+moves its data too. If that can't be done (a file in use, say), the
+change is undone and Terra Soar says why.
+
+Right-click a folder and choose **Save as Project…** to make a new
+project of what is in it, with its data and the current view; you stay
+in this project.
+
+A KML file's entry has a pin and a grey **KML** after its name. Nothing
+else can go inside a KML file's entries: with one of them selected, new
+layers and folders go just above the file's entry. Its own entries move
+only within it.
 
 ## Opacity and removing
 
-Select a layer or collection and set its **Opacity** with the slider.
+Select a layer or folder and set its **Opacity** with the slider.
 For a KML file, or a folder or entry in it, this fades all it draws:
 icons, labels, lines, areas, shapes above the ground and pictures.
 **Remove** deletes the selected entry (not its data: a WMS layer's saved
-tiles stay until you clear them).
+tiles stay until you clear them). The project's own entry can't be
+removed.
 
 ## Imagery and terrain layer properties
 
@@ -143,6 +162,9 @@ starts in the project you used last.
   (greyed out when you are in it).
 - **File → Save Copy of Project As…** saves a copy of the project, with
   its data, as a new project; you stay in this one.
+- Rename the project's entry at the top of the list to rename the
+  project (its folder keeps its name). Its tick and opacity apply to
+  everything.
 - **File → Restore Earlier Version…** puts the project back as it was
   earlier. While a project changes, a version is kept every ten minutes
   (the last ten are kept); restoring keeps the version it replaces, so a

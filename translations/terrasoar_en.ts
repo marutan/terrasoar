@@ -2787,10 +2787,6 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <translation>Add Layer</translation>
         </message>
         <message>
-            <source>Add &amp;Collection</source>
-            <translation>Add &amp;Collection</translation>
-        </message>
-        <message>
             <source>&amp;Remove</source>
             <translation>&amp;Remove</translation>
         </message>
@@ -2825,10 +2821,6 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>Colour %1</source>
             <translation>Colour %1</translation>
-        </message>
-        <message>
-            <source>New Collection</source>
-            <translation>New Collection</translation>
         </message>
         <message>
             <source>Vector layers (shorelines, graticule) are always drawn above imagery, in their order in the tree.</source>
@@ -2881,6 +2873,22 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>Web Feature Service (WFS) Layer…</source>
             <translation>Web Feature Service (WFS) Layer…</translation>
+        </message>
+        <message>
+            <source>KML</source>
+            <translation>KML</translation>
+        </message>
+        <message>
+            <source>Add &amp;Folder</source>
+            <translation>Add &amp;Folder</translation>
+        </message>
+        <message>
+            <source>New Folder</source>
+            <translation>New Folder</translation>
+        </message>
+        <message>
+            <source>Add Folder</source>
+            <translation>Add Folder</translation>
         </message>
     </context>
     <context>
@@ -3890,6 +3898,30 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <source>Put the project back as it was at:</source>
             <translation>Put the project back as it was at:</translation>
         </message>
+        <message>
+            <source>No project</source>
+            <translation>No project</translation>
+        </message>
+        <message>
+            <source>Save as Project…</source>
+            <translation>Save as Project…</translation>
+        </message>
+        <message>
+            <source>Save as Project</source>
+            <translation>Save as Project</translation>
+        </message>
+        <message>
+            <source>The folder was saved as the project %1.</source>
+            <translation>The folder was saved as the project %1.</translation>
+        </message>
+        <message>
+            <source>Layers</source>
+            <translation>Layers</translation>
+        </message>
+        <message>
+            <source>The project's data couldn't be moved, so the change was undone. %1</source>
+            <translation>The project's data couldn't be moved, so the change was undone. %1</translation>
+        </message>
     </context>
     <context>
         <name>ts::NavigationOverlay</name>
@@ -4688,6 +4720,13 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>This project was made by Terra Soar 0.0.9 or earlier and can no longer be opened.</source>
             <translation>This project was made by Terra Soar 0.0.9 or earlier and can no longer be opened.</translation>
+        </message>
+    </context>
+    <context>
+        <name>ts::ProjectFolderSync</name>
+        <message>
+            <source>No project is open.</source>
+            <translation>No project is open.</translation>
         </message>
     </context>
     <context>

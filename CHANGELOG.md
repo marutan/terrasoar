@@ -19,6 +19,16 @@ All notable changes to Terra Soar. The format follows
   Project**, **Save Copy of Project As…** and **Restore Earlier
   Version…** (a version is kept every ten minutes while a project
   changes). A project can be open in one window at a time.
+- The Layers list's top entry is the project, named after it (rename it
+  to rename the project); everything else is inside it. **Add
+  Collection** is now **Add Folder**, also on the right-click menu.
+- The project's `data` folder follows the list's folders: renaming a
+  folder, or moving it or a layer to another folder, renames or moves its
+  data too. A folder's **Save as Project…** makes a new project of it.
+- A KML file's entry has a pin and a grey **KML** after its name. Nothing
+  else can go inside a KML file: with one of its entries selected, new
+  layers, folders, KML files, satellites, ships and aircraft go just
+  above it.
 
 ## [0.0.9] – 2026-12-04
 

@@ -122,6 +122,15 @@ struct LayerStack {
  * rest. Rows can be moved by drag and drop (MIME type
  * "application/x-terrasoar-layer-nodes") or moveNode().
  *
+ * With setProjectRoot(), the tree has one top entry, the project's, which
+ * holds everything else: it can't be moved or removed, and nothing goes
+ * beside it (what is added or moved to the top goes into it). toJson()
+ * and fromJson() are then of what is below it.
+ *
+ * KML: an entry marked KmlKind::Document (setKmlDocument()) and
+ * everything below it are KML. What isn't KML can't go inside KML, and a
+ * KML entry inside a document can move only within that document.
+ *
  * @guithread
  */
 class LayerTreeModel : public QAbstractItemModel
@@ -153,6 +162,26 @@ public:
     StatusRole,
     /** What is wrong with a layer's source, QString; empty when Ok. */
     StatusMessageRole,
+    /** True for the project entry (setProjectRoot()). */
+    IsProjectRootRole,
+    /** KmlKind of the entry as int. */
+    KmlKindRole,
+    /**
+     * The entry's own folder on disk, relative to the project folder
+     * (`data/Survey`), QString: a folder's, or a KML document's; empty if
+     * it has none (yet). Editable.
+     */
+    DirRole,
+  };
+
+  /** What an entry is to KML (KmlKindRole). */
+  enum class KmlKind {
+    /** Not KML. */
+    None,
+    /** The entry of a whole KML document (or file). */
+    Document,
+    /** An entry inside a KML document. */
+    Feature,
   };
 
   /** MIME type of dragged entries (their ids, one per line). */
@@ -181,6 +210,14 @@ public:
                int32_t role = Qt::EditRole) override;
   /** Returns the item flags; collections and the root accept drops. */
   Qt::ItemFlags flags(const QModelIndex& index) const override;
+  /**
+   * Refuses drops that break the tree's rules: beside the project entry,
+   * into KML for what isn't KML, and out of its document for KML inside
+   * one.
+   */
+  bool canDropMimeData(const QMimeData* data, Qt::DropAction action,
+                       int32_t row, int32_t column,
+                       const QModelIndex& parent) const override;
   /** Returns Qt::MoveAction. */
   Qt::DropActions supportedDropActions() const override;
   /** Returns the layer-node MIME type. */
@@ -194,6 +231,50 @@ public:
    */
   bool dropMimeData(const QMimeData* data, Qt::DropAction action, int32_t row,
                     int32_t column, const QModelIndex& parent) override;
+
+  /**
+   * Gives the tree a project entry named @p name holding everything in it
+   * (see the class notes), or renames the one it has. A name only: it
+   * changes nothing on disk.
+   */
+  void setProjectRoot(const QString& name);
+
+  /** Returns the project entry, or an invalid index if there is none. */
+  QModelIndex projectRoot() const;
+
+  /**
+   * Returns the project entry's own state (`visible`, `opacity`,
+   * `compositeAsGroup`) for Project::root; empty without one.
+   */
+  QJsonObject projectRootState() const;
+
+  /** Sets the project entry's state from Project::root. */
+  void setProjectRootState(const QJsonObject& state);
+
+  /**
+   * Marks @p index, a collection or layer, as a KML document's entry and
+   * everything below it as KML features. Entries added below a KML entry
+   * later are KML features too.
+   */
+  void setKmlDocument(const QModelIndex& index);
+
+  /** Returns @p index's KmlKind. */
+  KmlKind kmlKind(const QModelIndex& index) const;
+
+  /**
+   * Returns the KML document entry @p index is in or is; invalid if it
+   * isn't KML.
+   */
+  QModelIndex kmlDocument(const QModelIndex& index) const;
+
+  /**
+   * Returns where a new entry goes for the entry @p current selected: at
+   * the top of a selected collection, else just above the selected entry,
+   * else at the top of the tree. Never inside KML: for a KML entry, just
+   * above its document's entry. Sets @p parent and @p row.
+   */
+  void insertionPoint(const QModelIndex& current, QModelIndex* parent,
+                      int32_t* row) const;
 
   /**
    * Adds a layer showing @p definition at @p row (0 = top) under
@@ -215,17 +296,18 @@ public:
                             const QModelIndex& parent = QModelIndex(),
                             int32_t row = 0);
 
-  /** Removes @p index and everything under it. */
+  /** Removes @p index and everything under it (never the project entry). */
   bool removeNode(const QModelIndex& index);
 
   /**
    * Moves @p index under @p newParent so that it ends up at @p row there.
-   * Refuses to move a collection into itself or its descendants.
+   * Refuses to move a collection into itself or its descendants, and the
+   * project entry.
    */
   bool moveNode(const QModelIndex& index, const QModelIndex& newParent,
                 int32_t row);
 
-  /** Removes everything. */
+  /** Removes everything (but the project entry). */
   void clear();
 
   /** Returns the definition of the layer at @p index (empty for collections).
@@ -282,6 +364,12 @@ signals:
   /** Anything that changes what is drawn changed. */
   void layerStackChanged();
 
+  /**
+   * The user (or setData()) renamed @p index, which was named
+   * @p oldName. Not for the project entry.
+   */
+  void renamed(const QModelIndex& index, const QString& oldName);
+
 private:
   struct Node;
 
@@ -297,8 +385,14 @@ private:
   /** Emits layerStackChanged(), or notes it for the batch. */
   void stackChanged();
   void emitDataChangedBelow(const QModelIndex& index);
+  /** The collection that holds the top of the tree: the project entry. */
+  Node* top() const;
+  /** Whether the entries @p ids may go under @p parent. */
+  bool canMoveInto(const QStringList& ids, const QModelIndex& parent) const;
 
   std::unique_ptr<Node> m_root;
+  /** The project entry, a child of m_root; null for none. */
+  Node* m_projectRoot = nullptr;
   /** Status of the layers whose source isn't Ok, by node id. */
   std::map<QString, ProviderStatus> m_status;
   QIcon m_offlineIcon;
