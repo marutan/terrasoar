@@ -68,6 +68,7 @@ Subsections so far:
 | `packs` | Data pack manifests (files with checksums, datasets with sources, licences and attribution), verification, finding the base pack (`docs/data/base-pack.md`) |
 | `network` | The HTTP client on its own thread (in-flight limit, retries, timeouts, cancellation, proxies), HTTP freshness rules, the SQLite tile disk cache with tiles pinned for offline regions (`docs/design/network-and-cache.md`) |
 | `perf` | Frame-time statistics, process memory and CPU readings |
+| `project` | Project folders: the project file and the data the project owns, safe names, copying data in, journalled moves, the lock, trash and backups (`docs/design/projects.md`) |
 | `projection` | Map projections for the 2D views (Mercator, Web Mercator, Miller): forward and inverse, domains, scale factors, and each projection as GLSL (`docs/design/projections.md`) |
 | `providers` | Tile source interfaces (`ImageryProvider`, `ElevationProvider`, `FeatureProvider`), the registry that shares providers between layers, generated test imagery, SQLite tile stores and tiled GeoPackages with their writers, local raster imagery through GDAL, RPF charts included (`docs/design/providers.md`, `docs/design/rpf.md`) |
 | `regions` | Offline regions: rectangles and polygons (across the antimeridian) to quadtree tiles, tile counts and size estimates, the background download that pins tiles in the disk cache, the list of regions (`docs/design/offline-regions.md`) |

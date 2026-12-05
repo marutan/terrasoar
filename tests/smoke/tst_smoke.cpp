@@ -309,7 +309,7 @@ private slots:
     }
     const QString project =
         QDir(QStringLiteral(TS_TEST_DATA_DIR))
-            .filePath(QStringLiteral("projects/v2-map.terrasoar"));
+            .filePath(QStringLiteral("projects/v3-map/v3-map.terrasoar"));
     const Run run =
         runApp({QStringLiteral("--measure"), QStringLiteral("-"),
                 QStringLiteral("--idle-seconds"), QStringLiteral("1"), project},
