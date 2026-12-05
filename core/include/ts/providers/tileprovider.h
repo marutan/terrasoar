@@ -53,6 +53,7 @@ struct ProviderStatus {
     Ok,      ///< Working (or nothing has been asked of it yet).
     Offline, ///< Its server can't be reached; saved tiles are shown.
     Error,   ///< It can't deliver tiles; message() says why.
+    Busy,    ///< Working on it (its data being copied); message() says what.
   };
   /** The state. */
   State state = State::Ok;

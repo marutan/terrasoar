@@ -57,6 +57,7 @@ HEADERS += \
     $$PWD/src/elevationprofiledialog.h \
     $$PWD/src/featureinfowindow.h \
     $$PWD/src/globeview.h \
+    $$PWD/src/importmodedialog.h \
     $$PWD/src/labelimage.h \
     $$PWD/src/layertreedock.h \
     $$PWD/src/mainwindow.h \
@@ -113,6 +114,7 @@ SOURCES += \
     $$PWD/src/elevationprofiledialog.cpp \
     $$PWD/src/featureinfowindow.cpp \
     $$PWD/src/globeview.cpp \
+    $$PWD/src/importmodedialog.cpp \
     $$PWD/src/labelimage.cpp \
     $$PWD/src/layertreedock.cpp \
     $$PWD/src/mainwindow.cpp \

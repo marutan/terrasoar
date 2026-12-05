@@ -2439,6 +2439,25 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         </message>
     </context>
     <context>
+        <name>ts::ImportModeDialog</name>
+        <message>
+            <source>Add to the Project</source>
+            <translation>Add to the Project</translation>
+        </message>
+        <message>
+            <source>How does %1 (%2) become part of the project?</source>
+            <translation>How does %1 (%2) become part of the project?</translation>
+        </message>
+        <message>
+            <source>&amp;Copy it into the project: the project keeps it, whatever happens to the file</source>
+            <translation>&amp;Copy it into the project: the project keeps it, whatever happens to the file</translation>
+        </message>
+        <message>
+            <source>&amp;Link to it where it is: nothing is copied, and the project needs the file to stay there</source>
+            <translation>&amp;Link to it where it is: nothing is copied, and the project needs the file to stay there</translation>
+        </message>
+    </context>
+    <context>
         <name>ts::JumpToTimeDialog</name>
         <message>
             <source>Jump to Date and Time</source>
@@ -3049,10 +3068,6 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <translation>Draw the terrain %1 times as high as it is</translation>
         </message>
         <message>
-            <source>Add Elevation File</source>
-            <translation>Add Elevation File</translation>
-        </message>
-        <message>
             <source>Elevation models (*.tif *.tiff *.vrt *.hgt *.dem *.asc *.img *.bil *.nc);;All files (*)</source>
             <translation>Elevation models (*.tif *.tiff *.vrt *.hgt *.dem *.asc *.img *.bil *.nc);;All files (*)</translation>
         </message>
@@ -3067,10 +3082,6 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>Heights of "%1" are above (as the file says):</source>
             <translation>Heights of "%1" are above (as the file says):</translation>
-        </message>
-        <message>
-            <source>Add &amp;Elevation File…</source>
-            <translation>Add &amp;Elevation File…</translation>
         </message>
         <message>
             <source>Add a digital elevation model (GeoTIFF or another raster) as terrain</source>
@@ -3165,16 +3176,8 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <translation>Change the settings of the flat map's projection, such as its standard parallel</translation>
         </message>
         <message>
-            <source>Add Imagery File</source>
-            <translation>Add Imagery File</translation>
-        </message>
-        <message>
             <source>Images (*.tif *.tiff *.jp2 *.vrt *.img *.ntf *.nitf *.toc);;All files (*)</source>
             <translation>Images (*.tif *.tiff *.jp2 *.vrt *.img *.ntf *.nitf *.toc);;All files (*)</translation>
-        </message>
-        <message>
-            <source>Add &amp;Imagery File…</source>
-            <translation>Add &amp;Imagery File…</translation>
         </message>
         <message>
             <source>Add a georeferenced image (GeoTIFF, JPEG 2000, or RPF charts and imagery through their A.TOC) as a layer</source>
@@ -3213,16 +3216,8 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <translation>Keep areas of WMS, WMTS, XYZ and WFS layers on this computer for use without a network</translation>
         </message>
         <message>
-            <source>Open &amp;KML or KMZ…</source>
-            <translation>Open &amp;KML or KMZ…</translation>
-        </message>
-        <message>
             <source>Add a KML or KMZ file (from Google Earth and other programs) to the layer tree</source>
             <translation>Add a KML or KMZ file (from Google Earth and other programs) to the layer tree</translation>
-        </message>
-        <message>
-            <source>Open KML or KMZ</source>
-            <translation>Open KML or KMZ</translation>
         </message>
         <message>
             <source>KML and KMZ files (*.kml *.kmz);;All files (*)</source>
@@ -3913,6 +3908,42 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>Export KML</source>
             <translation>Export KML</translation>
+        </message>
+        <message>
+            <source>Import Imagery File</source>
+            <translation>Import Imagery File</translation>
+        </message>
+        <message>
+            <source>Import Elevation File</source>
+            <translation>Import Elevation File</translation>
+        </message>
+        <message>
+            <source>Import &amp;Imagery File…</source>
+            <translation>Import &amp;Imagery File…</translation>
+        </message>
+        <message>
+            <source>Import &amp;Elevation File…</source>
+            <translation>Import &amp;Elevation File…</translation>
+        </message>
+        <message>
+            <source>Import &amp;KML or KMZ…</source>
+            <translation>Import &amp;KML or KMZ…</translation>
+        </message>
+        <message>
+            <source>Import KML or KMZ</source>
+            <translation>Import KML or KMZ</translation>
+        </message>
+        <message>
+            <source>%1 couldn't be copied into the project, so it is linked: %2</source>
+            <translation>%1 couldn't be copied into the project, so it is linked: %2</translation>
+        </message>
+        <message>
+            <source>Being copied into the project…</source>
+            <translation>Being copied into the project…</translation>
+        </message>
+        <message>
+            <source>Being copied into the project: %1 %</source>
+            <translation>Being copied into the project: %1 %</translation>
         </message>
     </context>
     <context>

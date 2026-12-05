@@ -77,7 +77,7 @@ for. Two details:
   their datum in the layer's source: `egm2008` or `egm96` (N added from
   the base pack's grid, or a pack's finer one), a geoid pack's own datum
   such as `osgm15`, or `ellipsoid` (left as they are). The datums on offer
-  are `ProviderRegistry::verticalDatums()`. Add Elevation File takes the
+  are `ProviderRegistry::verticalDatums()`. Import Elevation File takes the
   datum from the file's compound CRS where there is one (EPSG:3855,
   EPSG:5773, EPSG:5701 "ODN height"), else asks; a file on ODN without the
   OSGM15 pack installed is pointed at it (EGM2008 is about half a metre

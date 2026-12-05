@@ -20,7 +20,7 @@ the project.
 
 ## Your own elevation models
 
-**Local Sources → Add Elevation File…** (or **Elevation File…** in the
+**Local Sources → Import Elevation File…** (or **Elevation File…** in the
 layer list's add menu) adds a digital elevation model: a GeoTIFF or any
 other raster GDAL reads, in latitude and longitude or a projected system
 such as UTM. Terra Soar asks what its heights are measured from,

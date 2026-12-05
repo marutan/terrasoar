@@ -38,6 +38,21 @@ open project folder. The project file's JSON is described in
   data folder's: `ts::ProjectFolderSync` renames and moves the data on
   disk as folders are renamed and entries moved
   ([layer-model.md](layer-model.md#folders-on-disk)).
+- **Importing data** (`MainWindow::askToCopy()`, `startDataCopy()`):
+  a layer added from a local file (imagery, elevation, satellites,
+  ADS-B, AIS) with a project open asks Copy or Link (`ImportModeDialog`;
+  Link first above 1 GB; RPF `A.TOC` always linked). A copy runs on a
+  thread (`ProjectStore::copyInto()`, the file and its sidecars) into
+  the folder of the layer's tree folder; meanwhile the layer shows the
+  file where it is, with the status `Busy` ("Being copied into the
+  project: n %", polled every 250 ms only while copies run), then its
+  source's `path` becomes the copy. Removing the layer cancels the copy
+  (a copy finished all the same goes to the trash); closing or changing
+  the project cancels and waits for copies.
+- **Paths**: the program works with absolute paths; the project file
+  gives data in the project relative to its folder
+  (`ProjectStore::relativePaths()` on saving, `absolutePaths()` on
+  opening), so a project can be moved or copied whole.
 - A folder's **Save as Project…** (`copyFolderAsProject()`) makes a new
   project of what is in it: its folder on disk becomes the new project's
   `data` (hard-linked or copied), paths in it are changed to match,

@@ -282,6 +282,24 @@ void sendMouse(QWidget* widget, QEvent::Type type, QPointF position,
   QCoreApplication::sendEvent(widget, &event);
 }
 
+/** Returns the path in the source of layer @p nodeId of @p model. */
+QString layerPathOf(const ts::LayerTreeModel& model, const QString& nodeId)
+{
+  return model.layerDefinition(model.indexOfId(nodeId))
+      .source.value(QStringLiteral("path"))
+      .toString();
+}
+
+/** Waits (at most 10 s) for @p window's copies into its project. */
+bool waitForCopies(const ts::MainWindow& window)
+{
+  for (int32_t waited = 0; waited < 10000 && window.isCopyingData();
+       waited += 50) {
+    QTest::qWait(50);
+  }
+  return !window.isCopyingData();
+}
+
 /** Returns the bytes of the file at @p path (empty if it can't be read). */
 QByteArray fileBytes(const QString& path)
 {
@@ -2182,6 +2200,82 @@ private slots:
     QVERIFY(
         childNamed(*again.layerModel(), shapes, QStringLiteral("Renamed point"))
             .isValid());
+  }
+
+  void dataIntoProject()
+  {
+    // Data added to a project is copied in, or linked, as the user says;
+    // the file added never changes.
+    QTemporaryDir dir;
+    const QString original =
+        QStringLiteral(TS_TEST_DATA_DIR "/../orbits/data/stations.tle");
+    const QDateTime originalTime = QFileInfo(original).lastModified();
+    QString error;
+    QString projectFile;
+    QString copiedId;
+    {
+      ts::MainWindow window;
+      QVERIFY2(window.newProject(dir.path(), QStringLiteral("Data"), &error),
+               qPrintable(error));
+      projectFile = window.projectPath();
+      const QDir project(window.projectStore()->projectDir());
+      ts::LayerTreeModel* model = window.layerModel();
+      std::optional<bool> answer = true;
+      int64_t askedBytes = -1;
+      window.setImportModeChooser([&](const QString&, int64_t bytes) {
+        askedBytes = bytes;
+        return answer;
+      });
+      // Copied: shown from the file meanwhile, then from the copy.
+      QVERIFY2(window.addSatelliteFile(original, &error), qPrintable(error));
+      QCOMPARE(askedBytes, QFileInfo(original).size());
+      const QModelIndex copied = topRow(model, 0);
+      copiedId = model->data(copied, ts::LayerTreeModel::NodeIdRole).toString();
+      QVERIFY(waitForCopies(window));
+      const QString inProject =
+          project.filePath(QStringLiteral("data/stations.tle"));
+      QCOMPARE(layerPathOf(*model, copiedId), inProject);
+      QCOMPARE(fileBytes(inProject), fileBytes(original));
+      // No longer said to be copying (old elements may make it offline).
+      QVERIFY(
+          model
+              ->data(model->indexOfId(copiedId), ts::LayerTreeModel::StatusRole)
+              .toInt() !=
+          static_cast<int32_t>(ts::ProviderStatus::State::Busy));
+      // Linked: where it is.
+      answer = false;
+      QVERIFY2(window.addSatelliteFile(original, &error), qPrintable(error));
+      QCOMPARE(layerPathOf(
+                   *model,
+                   model->data(topRow(model, 0), ts::LayerTreeModel::NodeIdRole)
+                       .toString()),
+               QFileInfo(original).absoluteFilePath());
+      // Cancelled: nothing added.
+      answer = std::nullopt;
+      const int32_t rows = topCount(model);
+      window.addSatelliteFile(original, &error);
+      QCOMPARE(topCount(model), rows);
+      // Removed while copying: nothing stays in the project.
+      answer = true;
+      QVERIFY2(window.addSatelliteFile(original, &error), qPrintable(error));
+      QVERIFY(model->removeNode(topRow(model, 0)));
+      QVERIFY(waitForCopies(window));
+      QVERIFY(!QFileInfo::exists(
+          project.filePath(QStringLiteral("data/stations (2).tle"))));
+      // The project file gives the copy relative to its folder.
+      QVERIFY2(window.saveProject(&error), qPrintable(error));
+      QVERIFY(fileBytes(projectFile).contains("\"data/stations.tle\""));
+      QVERIFY(
+          !fileBytes(projectFile)
+               .contains(project.filePath(QStringLiteral("data")).toUtf8()));
+    }
+    QCOMPARE(QFileInfo(original).lastModified(), originalTime);
+    // Opened again: the copy, where the project now is.
+    ts::MainWindow again;
+    QVERIFY2(again.openProject(projectFile, &error), qPrintable(error));
+    QCOMPARE(layerPathOf(*again.layerModel(), copiedId),
+             QDir(QFileInfo(projectFile).absolutePath())
+                 .filePath(QStringLiteral("data/stations.tle")));
   }
 
   void kmlStaysTogether()

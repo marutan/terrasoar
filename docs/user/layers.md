@@ -49,7 +49,7 @@ layer's own opacity, below the list, fades it further).
 
 ## Imagery files
 
-**Local Sources → Add Imagery File…** (or **Imagery File…** under **Add
+**Local Sources → Import Imagery File…** (or **Imagery File…** under **Add
 Layer**) adds a georeferenced image from your computer: a GeoTIFF, JPEG
 2000 or another raster that says where on the Earth it is. For military
 charts and imagery in the Raster Product Format (CADRG, CIB), choose the
@@ -58,6 +58,25 @@ is named after the disc or folder. To see such charts as they were made,
 use View → Map Projection → **ARC Zones (RPF)** ([getting
 around](getting-around.md)). Images are fitted to the globe's tiles, so
 they are a little softer than the file, most of all near the poles.
+
+### Copy or link
+
+When you add a file to a project (imagery, elevation, satellites from a
+file, ADS-B or AIS recordings), Terra Soar asks how it becomes part of
+the project:
+
+- **Copy it into the project** (the first choice for files up to 1 GB):
+  the copy goes in the project's `data` folder, in the folder of the
+  list's folder it is in, and the project keeps it whatever happens to
+  the file. The layer shows the file at once; while it is being copied
+  its entry says so, and when the copy is done the layer uses it.
+  Removing the layer while it is copied stops the copy.
+- **Link to it where it is** (the first choice for larger files):
+  nothing is copied; the project reads the file where it is and never
+  changes it, but needs it to stay there.
+
+RPF charts (an `A.TOC` and its folders) are always linked. KML is always
+copied ([KML](kml.md)).
 
 Vector layers (shoreline, graticule) are always drawn above imagery, in
 their order in the list.
@@ -176,6 +195,7 @@ in a second one says where it is open.
 Projects saved by Terra Soar 0.0.9 and earlier (single `.terrasoar`
 files) can't be opened: add their layers again in a new project.
 
-Elevation and imagery files are referred to by their path, so keep them
-where they were, or open the project and add them again.
+Files a project links to are referred to by their path, so keep them
+where they were, or open the project and add them again. Files copied
+into the project move with it.
 

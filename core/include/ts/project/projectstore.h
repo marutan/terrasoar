@@ -264,6 +264,20 @@ public:
    */
   bool save(const Project& project, QString* errorString);
 
+  /**
+   * Returns @p value with every `path` member (at any depth) that is a
+   * file or folder in the project's data given relative to the project
+   * folder (`data/…`), for the project file. Other paths are kept.
+   */
+  QJsonValue relativePaths(const QJsonValue& value) const;
+
+  /**
+   * Returns @p value with every `path` member (at any depth) that is
+   * relative to the project folder (`data/…`) made absolute: the program
+   * works with absolute paths, the project file keeps relative ones.
+   */
+  QJsonValue absolutePaths(const QJsonValue& value) const;
+
   /** Returns the absolute path of @p relativePath in the project. */
   QString absolutePath(const QString& relativePath) const;
 

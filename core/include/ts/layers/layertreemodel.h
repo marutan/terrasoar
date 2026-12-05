@@ -324,8 +324,9 @@ public:
    */
   void setLayerStatus(const QString& nodeId, const ProviderStatus& status);
 
-  /** Sets the icons shown for offline and failing sources. */
-  void setStatusIcons(const QIcon& offline, const QIcon& error);
+  /** Sets the icons shown for offline, failing and busy sources. */
+  void setStatusIcons(const QIcon& offline, const QIcon& error,
+                      const QIcon& busy = QIcon());
 
   /** Returns the visible layers flattened for drawing. */
   LayerStack layerStack() const;
@@ -397,6 +398,7 @@ private:
   std::map<QString, ProviderStatus> m_status;
   QIcon m_offlineIcon;
   QIcon m_errorIcon;
+  QIcon m_busyIcon;
   /** Open StackChangeBatch objects. */
   int32_t m_batches = 0;
   /** A change held back by a batch. */
