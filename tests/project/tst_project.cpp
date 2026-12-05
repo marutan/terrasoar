@@ -289,7 +289,8 @@ private slots:
     const QString aux = source.filePath(QStringLiteral("ortho.tif.aux.xml"));
     const QString world = source.filePath(QStringLiteral("ortho.tfw"));
     const QString other = source.filePath(QStringLiteral("notes.txt"));
-    QVERIFY(writeFile(main, QByteArray(qsizetype{3} * 1024 * 1024, 'm')));
+    constexpr int32_t mainBytes = 3 * 1024 * 1024;
+    QVERIFY(writeFile(main, QByteArray(mainBytes, 'm')));
     QVERIFY(writeFile(aux, "aux"));
     QVERIFY(writeFile(world, "world"));
     QVERIFY(writeFile(other, "other"));
@@ -559,7 +560,8 @@ private slots:
   {
     QTemporaryDir dir;
     const QString source = dir.filePath(QStringLiteral("source.tif"));
-    QVERIFY(writeFile(source, QByteArray(qsizetype{64} * 1024, 's')));
+    constexpr int32_t sourceBytes = 64 * 1024;
+    QVERIFY(writeFile(source, QByteArray(sourceBytes, 's')));
     const QString shared = dir.filePath(QStringLiteral("shared"));
     const int32_t failures = ts::test::runConcurrently(
         ts::test::concurrentThreadCount, [&](int32_t index) {
@@ -569,16 +571,16 @@ private slots:
               ts::ProjectStore::copyInto({source}, own, {}, &error);
           const std::optional<QString> theirs =
               ts::ProjectStore::copyInto({source}, shared, {}, &error);
+
           return mine && theirs &&
                  ts::ProjectStore::diskName(QStringLiteral("a:b")) ==
                      QStringLiteral("a_b") &&
-                 QFileInfo(QDir(own).filePath(*mine)).size() ==
-                     qint64{64} * 1024;
+                 QFileInfo(QDir(own).filePath(*mine)).size() == sourceBytes;
         });
     QCOMPARE(failures, 0);
     // Every thread's copy in the shared folder has its own name.
-    QCOMPARE(QDir(shared).entryList(QDir::Files).size(),
-             static_cast<qsizetype>(ts::test::concurrentThreadCount));
+    QCOMPARE(static_cast<int64_t>(QDir(shared).entryList(QDir::Files).size()),
+             static_cast<int64_t>(ts::test::concurrentThreadCount));
   }
 
   // Performance: a backup links files rather than copying them.

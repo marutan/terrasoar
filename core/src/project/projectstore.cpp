@@ -69,6 +69,8 @@ constexpr int32_t backupIdLength = 19;
 constexpr qint64 projectFileMaxBytes = qint64{64} * 1024 * 1024;
 /** Longest name diskName() gives. */
 constexpr int32_t diskNameMaxLength = 100;
+/** The highest number copyInto() puts in a name before giving up. */
+constexpr int32_t maxCopyNumber = 100000;
 /** Bytes copied at a time. */
 constexpr qint64 copyChunkBytes = qint64{1} << 20;
 
@@ -122,7 +124,7 @@ QJsonValue movedPaths(const QJsonValue& value, const QString& from,
     // An index loop: QJsonArray's iterator yields QJsonValueConstRef on
     // Qt 6 and QJsonValue on Qt 5, so no range-for spelling suits both.
     // NOLINTNEXTLINE(modernize-loop-convert)
-    for (qsizetype i = 0; i < array.size(); ++i) {
+    for (int32_t i = 0; i < array.size(); ++i) {
       array[i] = movedPaths(array.at(i), from, to, changed);
     }
     return array;
@@ -158,7 +160,7 @@ void collectPaths(const QJsonValue& value, std::set<QString>* paths)
     // An index loop: QJsonArray's iterator yields QJsonValueConstRef on
     // Qt 6 and QJsonValue on Qt 5, so no range-for spelling suits both.
     // NOLINTNEXTLINE(modernize-loop-convert)
-    for (qsizetype i = 0; i < array.size(); ++i) {
+    for (int32_t i = 0; i < array.size(); ++i) {
       collectPaths(array.at(i), paths);
     }
     return;
@@ -334,11 +336,20 @@ bool claimNames(const QDir& dir, const QStringList& names,
   for (const QString& name : names) {
     parts->push_back(std::make_unique<QFile>(dir.filePath(name + partSuffix)));
     if (!parts->back()->open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-      const bool taken = parts->back()->exists();
+      // Taken by another copy (which may already have finished or let it
+      // go again), unless nothing can be written here at all.
+      const bool taken = QFileInfo(dir.absolutePath()).isWritable();
       parts->pop_back();
       removeParts(parts);
       return taken;
     }
+  }
+  // Another copy may have finished with one of the names since it was
+  // seen free: with the parts held, no other copy can now take them.
+  if (!std::none_of(names.begin(), names.end(), [&dir](const QString& name) {
+        return QFileInfo::exists(dir.filePath(name));
+      })) {
+    removeParts(parts);
   }
   return true;
 }
@@ -445,7 +456,7 @@ void takeBackFromTrash(const QString& dir, const std::set<QString>& wanted)
         QFileInfo::exists(project.filePath(path))) {
       continue;
     }
-    for (qsizetype i = entries.size() - 1; i >= 0; --i) {
+    for (int32_t i = static_cast<int32_t>(entries.size()) - 1; i >= 0; --i) {
       const QString trashed = trashedFrom(trashDir.filePath(entries.at(i)));
       const bool holds =
           !trashed.isEmpty() &&
@@ -619,7 +630,8 @@ std::optional<QString> ProjectStore::copyInto(const QStringList& sources,
   std::vector<std::unique_ptr<QFile>> parts;
   for (int32_t number = 1; parts.empty(); ++number) {
     names = copyNames(sources, number);
-    if (isFree(target, names) && !claimNames(target, names, &parts)) {
+    if (number > maxCopyNumber ||
+        (isFree(target, names) && !claimNames(target, names, &parts))) {
       fail(errorString, QCoreApplication::translate("ts::ProjectStore",
                                                     "Could not write in %1.")
                             .arg(dir));
@@ -632,7 +644,7 @@ std::optional<QString> ProjectStore::copyInto(const QStringList& sources,
   }
   QStringList finished;
   for (std::size_t i = 0; i < parts.size(); ++i) {
-    const QString path = target.filePath(names.at(static_cast<qsizetype>(i)));
+    const QString path = target.filePath(names.at(static_cast<int32_t>(i)));
     if (!parts[i]->rename(path)) {
       fail(errorString,
            QCoreApplication::translate("ts::ProjectStore", "Could not make %1.")
@@ -710,6 +722,47 @@ std::optional<QString> ProjectStore::create(const QString& parentDir,
                                     QLatin1String(projectFileSuffix));
   if (!saveProject(file, named, errorString)) {
     return std::nullopt;
+  }
+  return file;
+}
+
+// The project, then where its copy goes and its name.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+std::optional<QString> ProjectStore::copyProject(const QString& projectDir,
+                                                 const QString& parentDir,
+                                                 const QString& name,
+                                                 const Project& project,
+                                                 QString* errorString)
+{
+  const std::optional<QString> file =
+      create(parentDir, name, project, errorString);
+  if (!file) {
+    return std::nullopt;
+  }
+  const QString from = QDir(projectDir).filePath(QLatin1String(dataFolder));
+  const QString to =
+      QDir(QFileInfo(*file).absolutePath()).filePath(QLatin1String(dataFolder));
+  const QStringList files = filesUnder(from);
+  for (const QString& path : files) {
+    if (path.endsWith(partSuffix)) {
+      continue;
+    }
+    const QString target = QDir(to).filePath(path);
+    QDir().mkpath(QFileInfo(target).absolutePath());
+    if (!hardLink(QDir(from).filePath(path), target) &&
+        !QFile::copy(QDir(from).filePath(path), target)) {
+      QDir(QFileInfo(*file).absolutePath()).removeRecursively();
+      fail(errorString,
+           QCoreApplication::translate("ts::ProjectStore", "Could not copy %1.")
+               .arg(QDir::toNativeSeparators(QDir(from).filePath(path))));
+      return std::nullopt;
+    }
+  }
+  // Folders of the tree with nothing in them yet.
+  QDirIterator folders(from, QDir::Dirs | QDir::NoDotAndDotDot,
+                       QDirIterator::Subdirectories);
+  while (folders.hasNext()) {
+    QDir(to).mkpath(QDir(from).relativeFilePath(folders.next()));
   }
   return file;
 }
@@ -1124,7 +1177,7 @@ bool ProjectStore::finishJournal(QString* errorString)
   // An index loop: QJsonArray's iterator yields QJsonValueConstRef on
   // Qt 6 and QJsonValue on Qt 5, so no range-for spelling suits both.
   // NOLINTNEXTLINE(modernize-loop-convert)
-  for (qsizetype i = 0; i < journal.size(); ++i) {
+  for (int32_t i = 0; i < journal.size(); ++i) {
     const QJsonObject entry = journal.at(i).toObject();
     const QString from = entry.value(QStringLiteral("from")).toString();
     const QString to = entry.value(QStringLiteral("to")).toString();

@@ -192,6 +192,21 @@ public:
                                        QString* errorString);
 
   /**
+   * Makes a copy of the project folder @p projectDir as a new project
+   * @p name in @p parentDir (refused as create() refuses), holding
+   * @p project (its name set to @p name) and the data of the original.
+   * Data files are hard-linked where they can be (files are only ever
+   * replaced, so the two projects never change each other's), else
+   * copied. Returns the new project file, or nothing and sets
+   * @p errorString (nothing is left behind then).
+   */
+  static std::optional<QString> copyProject(const QString& projectDir,
+                                            const QString& parentDir,
+                                            const QString& name,
+                                            const Project& project,
+                                            QString* errorString);
+
+  /**
    * Opens the project whose project file is @p projectFile, closing any
    * open one first. Refuses a project another program has open (naming
    * it). Finishes any moves the journal left unrecorded, deletes
