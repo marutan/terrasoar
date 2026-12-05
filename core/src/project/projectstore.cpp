@@ -46,6 +46,7 @@
 #include <cpl_string.h>
 #include <gdal.h>
 
+#include "ts/base/replacefile.h"
 #include "ts/deps/gdaldataset.h"
 
 namespace ts
@@ -237,14 +238,13 @@ QString projectFileIn(const QString& dir)
 bool writeBytes(const QString& path, const QByteArray& bytes,
                 QString* errorString)
 {
-  QSaveFile file(path);
-  if (file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() &&
-      file.commit()) {
+  QString why;
+  if (replaceFile(path, bytes, &why)) {
     return true;
   }
   return fail(errorString, QCoreApplication::translate("ts::ProjectStore",
                                                        "Could not write %1: %2")
-                               .arg(path, file.errorString()));
+                               .arg(path, why));
 }
 
 /** Copies the file @p from to @p to, replacing it. */
