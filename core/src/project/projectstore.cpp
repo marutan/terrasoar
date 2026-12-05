@@ -759,8 +759,7 @@ std::optional<QString> ProjectStore::copyProject(const QString& projectDir,
                                                  const Project& project,
                                                  QString* errorString)
 {
-  const std::optional<QString> file =
-      create(parentDir, name, project, errorString);
+  std::optional<QString> file = create(parentDir, name, project, errorString);
   if (!file) {
     return std::nullopt;
   }
