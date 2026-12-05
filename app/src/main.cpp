@@ -22,6 +22,7 @@
  * @file
  * Program entry point: translators, command line and the main window.
  */
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -37,6 +38,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include <QStatusBar>
 #include <QTimer>
 #include <QTranslator>
 
@@ -236,7 +238,8 @@ int32_t main(int32_t argc, char* argv[])
   parser.addOption(idleOption);
   parser.addPositionalArgument(
       QStringLiteral("file"),
-      QCoreApplication::translate("main", "Project, KML or KMZ file to open."),
+      QCoreApplication::translate(
+          "main", "Project to open, or KML or KMZ file to add to it."),
       QCoreApplication::translate("main", "[file…]"));
   parser.process(app);
 
@@ -256,8 +259,20 @@ int32_t main(int32_t argc, char* argv[])
   }
 
   ts::MainWindow window;
-  // Each file given: a project, or KML and KMZ files added to it.
+  // Each file given: a project, or KML and KMZ files added to it. A
+  // project given is opened instead of the one used last.
   const QStringList files = parser.positionalArguments();
+  const bool projectGiven =
+      std::any_of(files.begin(), files.end(), [](const QString& file) {
+        return file.endsWith(QLatin1String(".terrasoar"), Qt::CaseInsensitive);
+      });
+  if (!projectGiven) {
+    QString message;
+    window.openStartupProject(&message);
+    if (!message.isEmpty()) {
+      window.statusBar()->showMessage(message, 20000);
+    }
+  }
   for (const QString& file : files) {
     QString error;
     if (!window.openFile(file, &error)) {

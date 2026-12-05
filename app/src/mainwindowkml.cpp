@@ -1603,7 +1603,7 @@ void MainWindow::kmlNodesMoved()
   });
 }
 
-QJsonArray MainWindow::kmlProjectEntries(bool* cancelled)
+QJsonArray MainWindow::kmlProjectEntries()
 {
   QJsonArray entries;
   for (const std::pair<const QString, QString>& root : m_kmlRoots) {
@@ -1619,24 +1619,9 @@ QJsonArray MainWindow::kmlProjectEntries(bool* cancelled)
       continue;
     }
     entry.insert(QStringLiteral("editable"), true);
-    bool embed = document->filePath().isEmpty();
-    if (!embed && document->isModified()) {
-      // Linked to its file: saved there first, or its changes kept in the
-      // project.
-      const QMessageBox::StandardButton answer = QMessageBox::question(
-          this, tr("Save Project"),
-          tr("Save the changes to %1 before saving the project? If not, the "
-             "project keeps them, and the file stays as it was.")
-              .arg(QFileInfo(document->filePath()).fileName()),
-          QMessageBox::Save | QMessageBox::No | QMessageBox::Cancel);
-      if (answer == QMessageBox::Cancel) {
-        *cancelled = true;
-        return QJsonArray();
-      }
-      embed = answer != QMessageBox::Save ||
-              !saveKmlDocument(root.second, document->filePath());
-    }
-    if (embed) {
+    // Changes not saved to the document's file are kept in the project:
+    // the file stays as it was.
+    if (document->filePath().isEmpty() || document->isModified()) {
       entry.insert(QStringLiteral("text"),
                    QString::fromUtf8(writeKml(document->document())));
       if (!document->filePath().isEmpty()) {

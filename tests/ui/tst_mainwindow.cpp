@@ -117,6 +117,7 @@
 #include "mockwms.h"
 #include "mockwmts.h"
 #include "navigationoverlay.h"
+#include "newprojectdialog.h"
 #include "newregiondialog.h"
 #include "nightpropertiesdialog.h"
 #include "offlineregionmanager.h"
@@ -124,6 +125,7 @@
 #include "packmanager.h"
 #include "packmanagerdialog.h"
 #include "pictureprojection.h"
+#include "projectautosaver.h"
 #include "projectionsettingsdialog.h"
 #include "satelliteinfowindow.h"
 #include "satellitelayers.h"
@@ -144,6 +146,7 @@
 #include "ts/kml/kmlwriter.h"
 #include "ts/layers/layerdefinition.h"
 #include "ts/layers/layertreemodel.h"
+#include "ts/layers/projectfile.h"
 #include "ts/network/networkclient.h"
 #include "ts/network/regiontilesource.h"
 #include "ts/network/tilediskcache.h"
@@ -152,6 +155,7 @@
 #include "ts/orbits/satellitelayer.h"
 #include "ts/orbits/sun.h"
 #include "ts/packs/packmanifest.h"
+#include "ts/project/projectstore.h"
 #include "ts/projection/projection.h"
 #include "ts/providers/geopackagefeatureprovider.h"
 #include "ts/providers/providerregistry.h"
@@ -338,6 +342,26 @@ bool alphaScaled(const QColor& was, const QColor& now)
 }
 
 /** Returns the window's globe view, skipping the test without OpenGL. */
+/**
+ * Saves what @p window shows as the project @p name in the folder @p dir
+ * (Save Copy of Project As) and, if it had no project open, closes the
+ * new one again so another window can open it. Returns its project file;
+ * empty, with @p error set, on failure.
+ */
+QString saveAsProject(ts::MainWindow& window, const QString& dir,
+                      const QString& name, QString* error)
+{
+  const bool hadProject = window.projectStore() != nullptr;
+  if (!window.saveProjectCopy(dir, name, error)) {
+    return QString();
+  }
+  if (!hadProject) {
+    window.closeProject();
+  }
+  return QDir(dir).filePath(name + QLatin1Char('/') + name +
+                            QStringLiteral(".terrasoar"));
+}
+
 ts::GlobeView* globeOf(ts::MainWindow& window)
 {
   return window.findChild<ts::GlobeView*>(QStringLiteral("globeView"));
@@ -635,6 +659,8 @@ class TestMainWindow : public QObject
 private:
   /** A base pack for every test, as an installed program has. */
   QTemporaryDir m_basePack;
+  /** The projects folder (TS_PROJECTS_DIR): never the user's own. */
+  QTemporaryDir m_projects;
 
   /**
    * The overlay of kmlEditing() (entry "overlay" under @p root, the
@@ -856,6 +882,7 @@ private slots:
     // Caches (WMS tiles, the catalogue) go to a test location, and the
     // catalogue isn't fetched from the internet.
     QStandardPaths::setTestModeEnabled(true);
+    qputenv("TS_PROJECTS_DIR", m_projects.path().toUtf8());
     qputenv("TS_WMS_CATALOGUE_URL", QByteArray());
     qputenv("TS_XYZ_CATALOGUE_URL", QByteArray());
     qputenv("TS_WFS_CATALOGUE_URL", QByteArray());
@@ -1726,24 +1753,44 @@ private slots:
 
   void projectSaveAndOpen()
   {
+    // A project is a folder; changes are saved as they are made, without
+    // asking, and when the window closes.
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
-    const QString path = directory.filePath(QStringLiteral("test.terrasoar"));
+    QString path;
     QJsonArray saved;
     {
       ts::MainWindow window;
+      QString error;
+      QVERIFY2(
+          window.newProject(directory.path(), QStringLiteral("test"), &error),
+          qPrintable(error));
+      path = window.projectPath();
+      QCOMPARE(path, directory.filePath(QStringLiteral("test/test.terrasoar")));
+      QCOMPARE(window.windowTitle(), QStringLiteral("test"));
+      QVERIFY(
+          QFileInfo(directory.filePath(QStringLiteral("test/data"))).isDir());
+      QVERIFY(!window.autosaver()->isPending());
       ts::LayerTreeModel* model = window.layerModel();
       const QModelIndex collection =
           model->addCollection(QStringLiteral("Overlays"));
       model->setData(collection, 0.5, ts::LayerTreeModel::OpacityRole);
+      QVERIFY(window.autosaver()->isPending());
+      const int64_t saves = window.autosaver()->saveCount();
+      QVERIFY(QTest::qWaitFor(
+          [&]() { return !window.autosaver()->isPending(); }, 5000));
+      QCOMPARE(window.autosaver()->saveCount(), saves + 1);
+      std::optional<ts::Project> onDisk = ts::loadProject(path, &error);
+      if (!onDisk) {
+        QFAIL(qPrintable(error));
+      }
+      QCOMPARE(onDisk->layers, model->toJson());
+      saved = model->toJson();
+      // The camera: saved when the window closes, if not before.
       ts::GlobeView* globe = globeOf(window);
       if (globe != nullptr) {
         globe->setPose(ts::CameraPose{51.5, -0.1, 2.0e5, 30.0, 40.0});
       }
-      QString error;
-      QVERIFY2(window.saveProject(path, &error), qPrintable(error));
-      QCOMPARE(window.projectPath(), path);
-      saved = model->toJson();
     }
     ts::MainWindow window;
     QString error;
@@ -1755,14 +1802,189 @@ private slots:
       QCOMPARE(pose.targetLatDeg, 51.5);
       QCOMPARE(pose.rangeM, 2.0e5);
     }
+    // Opening it changes nothing, so nothing is waiting to be saved.
+    QVERIFY(!window.autosaver()->isPending());
     // A damaged file leaves the project as it was.
-    QFile broken(directory.filePath(QStringLiteral("broken.terrasoar")));
+    QDir(directory.path()).mkdir(QStringLiteral("broken"));
+    QFile broken(directory.filePath(QStringLiteral("broken/broken.terrasoar")));
     QVERIFY(broken.open(QIODevice::WriteOnly));
     broken.write("{ not json");
     broken.close();
     QVERIFY(!window.openProject(broken.fileName(), &error));
     QVERIFY(!error.isEmpty());
     QCOMPARE(window.layerModel()->toJson(), saved);
+    QCOMPARE(window.projectPath(), path);
+  }
+
+  void startupProject()
+  {
+    // The program starts in the project used last, else in "default"
+    // (made the first time) in the projects folder.
+    ts::openSettings()->remove(QStringLiteral("projects/last"));
+    const QString defaultFile = ts::ProjectStore::defaultProjectFile();
+    QDir(QFileInfo(defaultFile).absolutePath()).removeRecursively();
+    QString message;
+    {
+      ts::MainWindow window;
+      QVERIFY(window.projectStore() == nullptr);
+      QVERIFY(window.openStartupProject(&message));
+      QVERIFY2(message.isEmpty(), qPrintable(message));
+      QCOMPARE(window.projectPath(), defaultFile);
+      QCOMPARE(window.windowTitle(), QStringLiteral("default"));
+      // The default project has the default layers.
+      QVERIFY(window.layerModel()->rowCount() >= 2);
+      // Open Default Project is off in the default project.
+      QAction* openDefault = window.findChild<QAction*>(
+          QStringLiteral("openDefaultProjectAction"));
+      if (openDefault == nullptr) {
+        QFAIL("no Open Default Project");
+      }
+      QVERIFY(!openDefault->isEnabled());
+      // Another project: remembered, and Open Default Project is on.
+      QTemporaryDir dir;
+      QString error;
+      QVERIFY2(window.newProject(dir.path(), QStringLiteral("Survey"), &error),
+               qPrintable(error));
+      QVERIFY(openDefault->isEnabled());
+      QCOMPARE(
+          ts::openSettings()->value(QStringLiteral("projects/last")),
+          QVariant(dir.filePath(QStringLiteral("Survey/Survey.terrasoar"))));
+      {
+        ts::MainWindow second;
+        QVERIFY(second.openStartupProject(&message));
+        // It is open here, so the second window gets the default one.
+        QVERIFY2(message.contains(QStringLiteral("open in another program")),
+                 qPrintable(message));
+        QCOMPARE(second.projectPath(), defaultFile);
+      }
+      openDefault->trigger();
+      QCOMPARE(window.projectPath(), defaultFile);
+      QVERIFY(!openDefault->isEnabled());
+      QVERIFY2(
+          window.openProject(
+              dir.filePath(QStringLiteral("Survey/Survey.terrasoar")), &error),
+          qPrintable(error));
+      window.closeProject();
+      QVERIFY(window.projectStore() == nullptr);
+      QCOMPARE(window.windowTitle(), QStringLiteral("Terra Soar"));
+      // The project used last has gone: the default one, and why.
+    }
+    ts::MainWindow window;
+    QVERIFY(window.openStartupProject(&message));
+    QVERIFY(!message.isEmpty());
+    QCOMPARE(window.projectPath(), defaultFile);
+  }
+
+  void projectsInsideProjects()
+  {
+    // A project can't be made inside another, nor a copy saved there.
+    QTemporaryDir dir;
+    ts::MainWindow window;
+    QString error;
+    QVERIFY2(window.newProject(dir.path(), QStringLiteral("Outer"), &error),
+             qPrintable(error));
+    const QString inside = dir.filePath(QStringLiteral("Outer/data"));
+    QVERIFY(!window.newProject(inside, QStringLiteral("Inner"), &error));
+    QVERIFY2(error.contains(QStringLiteral("inside another project")),
+             qPrintable(error));
+    QVERIFY(!window.saveProjectCopy(inside, QStringLiteral("Inner"), &error));
+    QVERIFY(
+        !QFileInfo::exists(dir.filePath(QStringLiteral("Outer/data/Inner"))));
+    QCOMPARE(window.projectPath(),
+             dir.filePath(QStringLiteral("Outer/Outer.terrasoar")));
+    // The dialog says so and won't accept it.
+    ts::NewProjectDialog dialog(QStringLiteral("New Project"),
+                                QStringLiteral("Inner"), inside, &window);
+    QVERIFY(!dialog.okButton()->isEnabled());
+    QVERIFY(
+        dialog.problem().contains(QStringLiteral("inside another project")));
+    dialog.locationBox()->setText(QDir::toNativeSeparators(dir.path()));
+    QVERIFY2(dialog.okButton()->isEnabled(), qPrintable(dialog.problem()));
+    dialog.nameBox()->setText(QStringLiteral("  "));
+    QVERIFY(!dialog.okButton()->isEnabled());
+    dialog.nameBox()->setText(QStringLiteral("Outer"));
+    QVERIFY(dialog.problem().contains(QStringLiteral("isn't empty")));
+    dialog.nameBox()->setText(QStringLiteral("New: one"));
+    QVERIFY(dialog.okButton()->isEnabled());
+    QCOMPARE(dialog.name(), QStringLiteral("New: one"));
+    QCOMPARE(dialog.location(), QDir::cleanPath(dir.path()));
+  }
+
+  void projectCopyAndRestore()
+  {
+    QTemporaryDir dir;
+    ts::MainWindow window;
+    QString error;
+    QVERIFY2(window.newProject(dir.path(), QStringLiteral("Work"), &error),
+             qPrintable(error));
+    ts::LayerTreeModel* model = window.layerModel();
+    model->addCollection(QStringLiteral("First"));
+    QVERIFY2(window.saveProject(&error), qPrintable(error));
+    // The first save keeps a backup of it.
+    const std::vector<ts::ProjectBackup> first =
+        window.projectStore()->backups();
+    QCOMPARE(first.size(), std::size_t{1});
+    // A copy: a new project with the same layers; this one stays open.
+    QVERIFY2(
+        window.saveProjectCopy(dir.path(), QStringLiteral("Work copy"), &error),
+        qPrintable(error));
+    QCOMPARE(window.projectPath(),
+             dir.filePath(QStringLiteral("Work/Work.terrasoar")));
+    const std::optional<ts::Project> copy = ts::loadProject(
+        dir.filePath(QStringLiteral("Work copy/Work copy.terrasoar")), &error);
+    if (!copy) {
+      QFAIL(qPrintable(error));
+    }
+    QCOMPARE(copy->name, QStringLiteral("Work copy"));
+    QCOMPARE(copy->layers, model->toJson());
+    // A change, then back to the earlier version.
+    const QJsonArray before = model->toJson();
+    model->addCollection(QStringLiteral("Second"));
+    QVERIFY2(window.restoreProjectBackup(first.front().id, &error),
+             qPrintable(error));
+    QCOMPARE(model->toJson(), before);
+    QVERIFY(!window.autosaver()->isPending());
+    // The version replaced was kept, so the restore can be undone.
+    QCOMPARE(window.projectStore()->backups().size(), std::size_t{2});
+    QAction* restore =
+        window.findChild<QAction*>(QStringLiteral("restoreProjectAction"));
+    QAction* copyAction =
+        window.findChild<QAction*>(QStringLiteral("saveProjectCopyAction"));
+    QAction* newAction =
+        window.findChild<QAction*>(QStringLiteral("newProjectAction"));
+    QMenu* file = window.findChild<QMenu*>(QStringLiteral("fileMenu"));
+    if (restore == nullptr || copyAction == nullptr || newAction == nullptr ||
+        file == nullptr) {
+      QFAIL("File menu actions missing");
+    }
+    QVERIFY(restore->isEnabled());
+    QCOMPARE(newAction->text(), QStringLiteral("&New Project…"));
+    // Save and Save As have gone: projects are saved as they change.
+    QVERIFY(window.findChild<QAction*>(QStringLiteral("saveProjectAction")) ==
+            nullptr);
+    const QList<QAction*> actions = file->actions();
+    QVERIFY(actions.indexOf(newAction) == 0);
+    QVERIFY(actions.indexOf(copyAction) < actions.indexOf(restore));
+  }
+
+  void idleProjectSavesNothing()
+  {
+    // Nothing changes while the window sits there: nothing waits to be
+    // saved, so no timer runs.
+    QTemporaryDir dir;
+    ts::MainWindow window;
+    window.resize(640, 480);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QString error;
+    QVERIFY2(window.newProject(dir.path(), QStringLiteral("Idle"), &error),
+             qPrintable(error));
+    QTest::qWait(1500);
+    window.autosaver()->flush();
+    const int64_t saves = window.autosaver()->saveCount();
+    QTest::qWait(1500);
+    QVERIFY(!window.autosaver()->isPending());
+    QCOMPARE(window.autosaver()->saveCount(), saves);
   }
 
   void navigationControlsMenu()
@@ -2607,9 +2829,10 @@ private slots:
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const QString path = dir.filePath(QStringLiteral("settings.terrasoar"));
     QString error;
-    QVERIFY2(window.saveProject(path, &error), qPrintable(error));
+    const QString path =
+        saveAsProject(window, dir.path(), QStringLiteral("settings"), &error);
+    QVERIFY2(!path.isEmpty(), qPrintable(error));
     QAction* mercator =
         window.findChild<QAction*>(QStringLiteral("projectionAction_mercator"));
     if (mercator == nullptr) {
@@ -3375,9 +3598,10 @@ private slots:
 
     // Saved in the project.
     QTemporaryDir projects;
-    const QString path = projects.filePath(QStringLiteral("time.terrasoar"));
     QString error;
-    QVERIFY2(window.saveProject(path, &error), qPrintable(error));
+    const QString path =
+        saveAsProject(window, projects.path(), QStringLiteral("time"), &error);
+    QVERIFY2(!path.isEmpty(), qPrintable(error));
     ts::MainWindow reopened;
     QVERIFY2(reopened.openProject(path, &error), qPrintable(error));
     QCOMPARE(reopened.clock()->time(), window.clock()->time());
@@ -4813,20 +5037,10 @@ private slots:
                 .size() > 0);
     // A project keeps it (with a change not yet saved: in the project).
     QVERIFY(window.addKmlFolder());
+    // Nothing is asked: the project keeps the change, the file stays.
     const QString project =
-        folderOnDisk.filePath(QStringLiteral("p.terrasoar"));
-    // Asked whether to save the file first: no, the project keeps it.
-    bool asked = false;
-    QTimer::singleShot(0, &window, [&asked]() {
-      for (QWidget* widget : QApplication::topLevelWidgets()) {
-        if (QMessageBox* box = qobject_cast<QMessageBox*>(widget)) {
-          asked = true;
-          box->button(QMessageBox::No)->click();
-        }
-      }
-    });
-    QVERIFY2(window.saveProject(project, &error), qPrintable(error));
-    QVERIFY(asked);
+        saveAsProject(window, folderOnDisk.path(), QStringLiteral("p"), &error);
+    QVERIFY2(!project.isEmpty(), qPrintable(error));
     ts::MainWindow again;
     QVERIFY2(again.openProject(project, &error), qPrintable(error));
     const QModelIndex reopened = again.layerModel()->index(0, 0);
@@ -5982,7 +6196,7 @@ private slots:
   {
     // An aircraft layer is saved in a project and opened from it.
     QTemporaryDir dir;
-    const QString path = dir.filePath(QStringLiteral("aircraft.terrasoar"));
+    QString path;
     ts::AircraftSource source;
     source.path =
         QStringLiteral(TS_TEST_DATA_DIR "/../adsb/data/trace_full_abc001.json");
@@ -5995,7 +6209,9 @@ private slots:
       definition.style = style.toJson();
       window.addAircraftLayer(definition);
       QString error;
-      QVERIFY2(window.saveProject(path, &error), qPrintable(error));
+      path =
+          saveAsProject(window, dir.path(), QStringLiteral("aircraft"), &error);
+      QVERIFY2(!path.isEmpty(), qPrintable(error));
     }
     ts::MainWindow window;
     QString error;
@@ -6110,7 +6326,7 @@ private slots:
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
     QTemporaryDir dir;
-    const QString project = dir.filePath(QStringLiteral("ships.terrasoar"));
+    QString project;
     {
       ts::MainWindow window;
       ts::AisSourceDialog dialog(&window);
@@ -6145,7 +6361,9 @@ private slots:
       QCOMPARE(feed.source.value(QStringLiteral("attribution")).toString(),
                QStringLiteral("Fintraffic / digitraffic.fi"));
       QString error;
-      QVERIFY2(window.saveProject(project, &error), qPrintable(error));
+      project =
+          saveAsProject(window, dir.path(), QStringLiteral("ships"), &error);
+      QVERIFY2(!project.isEmpty(), qPrintable(error));
     }
     ts::MainWindow window;
     QString error;
@@ -6565,9 +6783,10 @@ private slots:
     window.addSatelliteLayer(ts::AddSatellitesDialog::definitionFor(
         source.toJson(), QStringLiteral("Pasted")));
     QTemporaryDir dir;
-    const QString path = dir.filePath(QStringLiteral("sat.terrasoar"));
     QString error;
-    QVERIFY2(window.saveProject(path, &error), qPrintable(error));
+    const QString path =
+        saveAsProject(window, dir.path(), QStringLiteral("sat"), &error);
+    QVERIFY2(!path.isEmpty(), qPrintable(error));
     ts::MainWindow reopened;
     QVERIFY2(reopened.openProject(path, &error), qPrintable(error));
     QVERIFY(reopened.clock()->isRunning());
@@ -6577,11 +6796,12 @@ private slots:
         [&]() { return reopened.satellites()->drawn().size() == 13; }, 10000));
     // Saved in real time: reopened in real time.
     clock->setRealTime();
-    QVERIFY2(window.saveProject(path, &error), qPrintable(error));
+    const QString realTimePath =
+        saveAsProject(window, dir.path(), QStringLiteral("sat2"), &error);
+    QVERIFY2(!realTimePath.isEmpty(), qPrintable(error));
     ts::MainWindow realTime;
-    QVERIFY2(realTime.openProject(path, &error), qPrintable(error));
     realTime.clock()->setTime(paused);
-    QVERIFY2(realTime.openProject(path, &error), qPrintable(error));
+    QVERIFY2(realTime.openProject(realTimePath, &error), qPrintable(error));
     QVERIFY(realTime.clock()->isRealTime());
   }
 

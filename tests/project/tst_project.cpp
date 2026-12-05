@@ -554,6 +554,46 @@ private slots:
     QVERIFY(!store.trash(QStringLiteral("data/missing"), &error));
   }
 
+  void copyOfProject()
+  {
+    QTemporaryDir parent;
+    QString error;
+    const std::optional<QString> file = ts::ProjectStore::create(
+        parent.path(), QStringLiteral("Original"), ts::Project(), &error);
+    if (!file) {
+      QFAIL(qPrintable(error));
+    }
+    const QString dir = QFileInfo(*file).absolutePath();
+    QVERIFY(writeFile(QDir(dir).filePath(QStringLiteral("data/A/doc.kml")),
+                      "<kml/>"));
+    QVERIFY(QDir(dir).mkpath(QStringLiteral("data/Empty")));
+    QVERIFY(
+        writeFile(QDir(dir).filePath(QStringLiteral(".trash/x.path")), "x"));
+    const std::optional<QString> copy = ts::ProjectStore::copyProject(
+        dir, parent.path(), QStringLiteral("Copy"),
+        projectWith(QStringLiteral("data/A/doc.kml")), &error);
+    if (!copy) {
+      QFAIL(qPrintable(error));
+    }
+    const QString copyDir = QFileInfo(*copy).absolutePath();
+    QCOMPARE(readFile(QDir(copyDir).filePath(QStringLiteral("data/A/doc.kml"))),
+             QByteArray("<kml/>"));
+    QVERIFY(QFileInfo(QDir(copyDir).filePath(QStringLiteral("data/Empty")))
+                .isDir());
+    // Only the data: not the trash, backups or lock.
+    QVERIFY(
+        !QFileInfo::exists(QDir(copyDir).filePath(QStringLiteral(".trash"))));
+    const std::optional<ts::Project> loaded = ts::loadProject(*copy, &error);
+    QCOMPARE(loaded ? loaded->name : QString(), QStringLiteral("Copy"));
+    QCOMPARE(loaded ? pathIn(*loaded) : QString(),
+             QStringLiteral("data/A/doc.kml"));
+    // Refused as a new project is: nothing left behind.
+    QVERIFY(!ts::ProjectStore::copyProject(
+        dir, QDir(dir).filePath(QStringLiteral("data")), QStringLiteral("In"),
+        ts::Project(), &error));
+    QVERIFY(!QFileInfo::exists(QDir(dir).filePath(QStringLiteral("data/In"))));
+  }
+
   // Thread safety: copyInto() and the static helpers are reentrant; many
   // threads copy into their own folders and into one shared folder.
   void concurrentOwnInstances()

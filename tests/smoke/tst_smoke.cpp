@@ -157,7 +157,22 @@ class TestSmoke : public QObject
 {
   Q_OBJECT
 
+  /**
+   * The projects folder and the settings of the programs started: never
+   * the user's own (the program makes its default project at start-up).
+   */
+  QTemporaryDir m_home;
+
 private slots:
+  void initTestCase()
+  {
+    QVERIFY(m_home.isValid());
+    qputenv("TS_PROJECTS_DIR",
+            QDir(m_home.path()).filePath(QStringLiteral("projects")).toUtf8());
+    qputenv("TS_CONFIG_DIR",
+            QDir(m_home.path()).filePath(QStringLiteral("config")).toUtf8());
+  }
+
   void startsAndExitsCleanly()
   {
     verifyCleanExit(runApp({QStringLiteral("--smoke-test")}));
@@ -267,6 +282,11 @@ private slots:
     ts::test::writeFixtureBasePack(pack.path());
     QProcessEnvironment offline;
     offline.insert(QStringLiteral("TS_BASEPACK_DIR"), pack.path());
+    // A projects folder and settings of its own: it starts in a default
+    // project made now, with the base layers.
+    const QTemporaryDir projects;
+    offline.insert(QStringLiteral("TS_PROJECTS_DIR"), projects.path());
+    offline.insert(QStringLiteral("TS_CONFIG_DIR"), projects.path());
     for (const char* name : {"http_proxy", "https_proxy", "HTTP_PROXY",
                              "HTTPS_PROXY", "all_proxy", "ALL_PROXY"}) {
       offline.insert(QLatin1String(name),
@@ -307,9 +327,15 @@ private slots:
         qEnvironmentVariableIntValue("TS_REQUIRE_GL") == 0) {
       QSKIP("No OpenGL 3.3 here; set TS_REQUIRE_GL=1 to fail instead.");
     }
+    // A copy: the program writes to the project it opens.
+    QTemporaryDir copy;
+    QVERIFY(QDir(copy.path()).mkdir(QStringLiteral("v3-map")));
     const QString project =
+        copy.filePath(QStringLiteral("v3-map/v3-map.terrasoar"));
+    QVERIFY(QFile::copy(
         QDir(QStringLiteral(TS_TEST_DATA_DIR))
-            .filePath(QStringLiteral("projects/v3-map/v3-map.terrasoar"));
+            .filePath(QStringLiteral("projects/v3-map/v3-map.terrasoar")),
+        project));
     const Run run =
         runApp({QStringLiteral("--measure"), QStringLiteral("-"),
                 QStringLiteral("--idle-seconds"), QStringLiteral("1"), project},
