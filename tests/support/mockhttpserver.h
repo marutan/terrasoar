@@ -124,8 +124,9 @@ public:
     m_thread->wait();
     // The thread has finished, but QThread::wait() synchronises inside Qt,
     // which isn't built with ThreadSanitizer: taking the lock the thread
-    // wrote the requests under shows TSan that its writes come before the
-    // members are destroyed (else a false data race, see tests/tsan.supp).
+    // took last (at the end of run()) shows TSan that all its writes come
+    // before the members are destroyed (else a false data race, see
+    // tests/tsan.supp).
     const std::lock_guard<std::mutex> lock(m_mutex);
   }
 
@@ -209,21 +210,31 @@ private:
   protected:
     void run() override
     {
-      QTcpServer server;
-      server.listen(QHostAddress::LocalHost, 0);
-      QObject::connect(
-          &server, &QTcpServer::newConnection, &server, [this, &server]() {
-            while (QTcpSocket* socket = server.nextPendingConnection()) {
-              accept(socket);
-            }
-          });
       {
-        const std::lock_guard<std::mutex> lock(m_owner.m_mutex);
-        m_owner.m_port = server.serverPort();
-        m_owner.m_listening = true;
+        QTcpServer server;
+        server.listen(QHostAddress::LocalHost, 0);
+        QObject::connect(
+            &server, &QTcpServer::newConnection, &server, [this, &server]() {
+              while (QTcpSocket* socket = server.nextPendingConnection()) {
+                accept(socket);
+              }
+            });
+        {
+          const std::lock_guard<std::mutex> lock(m_owner.m_mutex);
+          m_owner.m_port = server.serverPort();
+          m_owner.m_listening = true;
+        }
+        m_owner.m_condition.notify_all();
+        exec();
+        // The server and its sockets go here: their handlers may still
+        // count (m_waiting, m_abandoned) as the sockets close.
       }
-      m_owner.m_condition.notify_all();
-      exec();
+      // The thread's last act: the destructor, taking the lock after it,
+      // is then seen by ThreadSanitizer to come after every write the
+      // thread made, the counters' atomic ones included. Without it a
+      // later test reusing the server's stack memory was reported as a
+      // data race with the thread's last count.
+      const std::lock_guard<std::mutex> lock(m_owner.m_mutex);
     }
 
   private:
