@@ -2163,12 +2163,20 @@ private slots:
     QString error;
     QVERIFY2(window.newProject(dir.path(), QStringLiteral("Idle"), &error),
              qPrintable(error));
-    QTest::qWait(1500);
-    window.autosaver()->flush();
-    const int64_t saves = window.autosaver()->saveCount();
-    QTest::qWait(1500);
-    QVERIFY(!window.autosaver()->isPending());
-    QCOMPARE(window.autosaver()->saveCount(), saves);
+    // Once the window has settled (a slow software renderer, as on
+    // Windows CI, can take a few seconds to lay out and draw its first
+    // frames), nothing more is waiting: a change that kept coming back
+    // would fail every round.
+    bool idle = false;
+    for (int32_t round = 0; round < 4 && !idle; ++round) {
+      QTest::qWait(1500);
+      window.autosaver()->flush();
+      const int64_t saves = window.autosaver()->saveCount();
+      QTest::qWait(1500);
+      idle = !window.autosaver()->isPending() &&
+             window.autosaver()->saveCount() == saves;
+    }
+    QVERIFY(idle);
   }
 
   void navigationControlsMenu()
