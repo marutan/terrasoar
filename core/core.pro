@@ -43,6 +43,7 @@ HEADERS += \
     include/ts/adsb/modesmessage.h \
     include/ts/adsb/receiverfeed.h \
     include/ts/base/buildinfo.h \
+    include/ts/base/replacefile.h \
     include/ts/ais/aisfeed.h \
     include/ts/ais/aismessage.h \
     include/ts/ais/aisreaders.h \
@@ -117,6 +118,7 @@ HEADERS += \
     include/ts/packs/packlibrary.h \
     include/ts/packs/packmanifest.h \
     include/ts/perf/processstats.h \
+    include/ts/project/projectfoldersync.h \
     include/ts/project/projectstore.h \
     include/ts/projection/arc.h \
     include/ts/projection/azimuthal.h \
@@ -190,6 +192,7 @@ SOURCES += \
     src/adsb/modesmessage.cpp \
     src/adsb/receiverfeed.cpp \
     src/base/buildinfo.cpp \
+    src/base/replacefile.cpp \
     src/ais/aisfeed.cpp \
     src/ais/aismessage.cpp \
     src/ais/aisreaders.cpp \
@@ -258,6 +261,7 @@ SOURCES += \
     src/packs/packlibrary.cpp \
     src/packs/packmanifest.cpp \
     src/perf/processstats.cpp \
+    src/project/projectfoldersync.cpp \
     src/project/projectstore.cpp \
     src/projection/arc.cpp \
     src/projection/azimuthal.cpp \

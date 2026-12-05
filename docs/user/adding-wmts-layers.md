@@ -38,7 +38,7 @@ other layers at the opacity you choose, and saved with your project.
    credit, the server's fees and terms, and a link to the layer's legend
    when it has one. Then press **Add**.
 
-The layer goes to the top of the Layers panel (or into the collection you
+The layer goes to the top of the Layers panel (or into the folder you
 had selected). Move it, hide it or change its opacity like any layer. To
 see another date or style, add the layer again with the other choice: each
 is a layer of its own.

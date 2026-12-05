@@ -39,6 +39,12 @@ struct LayerTreeModel::Node {
   Kind kind = Kind::Layer;
   QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
   QString name;
+  /** The project entry (LayerTreeModel::setProjectRoot()). */
+  bool projectRoot = false;
+  /** What it is to KML. */
+  KmlKind kml = KmlKind::None;
+  /** Its own folder on disk, relative to the project folder. */
+  QString dir;
   /**
    * A layer: shown. A collection: what it last showed (its state when it
    * has no children, and what a project keeps).
@@ -156,6 +162,25 @@ struct LayerTreeModel::Node {
    * below it (a collection doesn't hide what is ticked inside it).
    */
   bool effectivelyVisible() const { return checkState() != Qt::Unchecked; }
+
+  /** Marks everything below it as KML features. */
+  void markKmlBelow()
+  {
+    for (const std::unique_ptr<Node>& child : children) {
+      child->kml = KmlKind::Feature;
+      child->markKmlBelow();
+    }
+  }
+
+  /** The KML document entry it is in or is; null if it isn't KML. */
+  const Node* kmlDocument() const
+  {
+    const Node* n = this;
+    while (n != nullptr && n->kml == KmlKind::Feature) {
+      n = n->parent;
+    }
+    return n != nullptr && n->kml == KmlKind::Document ? n : nullptr;
+  }
 };
 
 namespace
@@ -164,6 +189,38 @@ namespace
 QString nodeKindName(bool collection)
 {
   return collection ? QStringLiteral("collection") : QStringLiteral("layer");
+}
+
+/** The id the project entry always has. */
+QString projectRootId()
+{
+  return QStringLiteral("project");
+}
+
+/** The name of @p kind in JSON (`kml`); empty for None. */
+QString kmlKindName(LayerTreeModel::KmlKind kind)
+{
+  switch (kind) {
+  case LayerTreeModel::KmlKind::Document:
+    return QStringLiteral("document");
+  case LayerTreeModel::KmlKind::Feature:
+    return QStringLiteral("feature");
+  case LayerTreeModel::KmlKind::None:
+    break;
+  }
+  return QString();
+}
+
+/** The KmlKind named @p name in JSON. */
+LayerTreeModel::KmlKind kmlKindNamed(const QString& name)
+{
+  if (name == QLatin1String("document")) {
+    return LayerTreeModel::KmlKind::Document;
+  }
+  if (name == QLatin1String("feature")) {
+    return LayerTreeModel::KmlKind::Feature;
+  }
+  return LayerTreeModel::KmlKind::None;
 }
 
 } // namespace
@@ -255,6 +312,12 @@ QVariant LayerTreeModel::data(const QModelIndex& index, int32_t role) const
     return node->effectivelyVisible();
   case LayerTypeRole:
     return collection ? -1 : static_cast<int32_t>(node->definition.type);
+  case IsProjectRootRole:
+    return node->projectRoot;
+  case KmlKindRole:
+    return static_cast<int32_t>(node->kml);
+  case DirRole:
+    return node->dir;
   case StatusRole:
   case StatusMessageRole:
   case Qt::DecorationRole:
@@ -334,9 +397,24 @@ bool LayerTreeModel::setData(const QModelIndex& index, const QVariant& value,
   }
   Node* node = nodeAt(index);
   switch (role) {
-  case Qt::EditRole:
+  case Qt::EditRole: {
+    const QString oldName = node->name;
+    if (value.toString() == oldName) {
+      return true;
+    }
+    if (node->projectRoot && value.toString().trimmed().isEmpty()) {
+      return false; // a project always has a name
+    }
     node->name = value.toString();
     emit dataChanged(index, index, {Qt::DisplayRole, Qt::EditRole});
+    if (!node->projectRoot) {
+      emit renamed(index, oldName);
+    }
+    return true;
+  }
+  case DirRole:
+    node->dir = value.toString();
+    emit dataChanged(index, index, {DirRole});
     return true;
   case Qt::CheckStateRole: {
     // A collection: everything below it, on or off (a mixture clicked
@@ -441,15 +519,58 @@ void LayerTreeModel::emitSubtreeChanged(const QModelIndex& index)
 Qt::ItemFlags LayerTreeModel::flags(const QModelIndex& index) const
 {
   if (!index.isValid()) {
-    return Qt::ItemIsDropEnabled;
+    // Nothing beside the project entry.
+    return m_projectRoot != nullptr ? Qt::NoItemFlags : Qt::ItemIsDropEnabled;
   }
+  const Node* node = nodeAt(index);
   Qt::ItemFlags flags = Qt::ItemIsSelectable | Qt::ItemIsEnabled |
-                        Qt::ItemIsUserCheckable | Qt::ItemIsEditable |
-                        Qt::ItemIsDragEnabled;
-  if (nodeAt(index)->kind == Node::Kind::Collection) {
+                        Qt::ItemIsUserCheckable | Qt::ItemIsEditable;
+  if (!node->projectRoot) {
+    flags |= Qt::ItemIsDragEnabled;
+  }
+  if (node->kind == Node::Kind::Collection) {
     flags |= Qt::ItemIsDropEnabled;
   }
   return flags;
+}
+
+bool LayerTreeModel::canMoveInto(const QStringList& ids,
+                                 const QModelIndex& parent) const
+{
+  const Node* destination = nodeAt(parent);
+  if (destination->kind != Node::Kind::Collection ||
+      (destination == m_root.get() && m_projectRoot != nullptr)) {
+    return false;
+  }
+  const Node* destinationDocument = destination->kmlDocument();
+  return std::all_of(ids.begin(), ids.end(), [&](const QString& id) {
+    const QModelIndex source = indexOfId(id);
+    if (!source.isValid()) {
+      return true;
+    }
+    const Node* node = nodeAt(source);
+    if (node->projectRoot || node->isAncestorOf(destination)) {
+      return false;
+    }
+    // Inside a document: only within it. Anything else: never into KML.
+    return node->kml == KmlKind::Feature
+               ? node->kmlDocument() == destinationDocument
+               : destinationDocument == nullptr;
+  });
+}
+
+bool LayerTreeModel::canDropMimeData(const QMimeData* data,
+                                     Qt::DropAction action, int32_t /*row*/,
+                                     int32_t /*column*/,
+                                     const QModelIndex& parent) const
+{
+  if (action != Qt::MoveAction || data == nullptr ||
+      !data->hasFormat(QLatin1String(mimeType))) {
+    return false;
+  }
+  return canMoveInto(QString::fromUtf8(data->data(QLatin1String(mimeType)))
+                         .split(QLatin1Char('\n'), Qt::SkipEmptyParts),
+                     parent);
 }
 
 Qt::DropActions LayerTreeModel::supportedDropActions() const
@@ -485,6 +606,9 @@ bool LayerTreeModel::dropMimeData(const QMimeData* data, Qt::DropAction action,
   }
   const QStringList ids = QString::fromUtf8(data->data(QLatin1String(mimeType)))
                               .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+  if (!canMoveInto(ids, parent)) {
+    return false;
+  }
   // Dropped on a collection itself (row −1): to its top.
   int32_t target = row < 0 ? 0 : row;
   for (const QString& id : ids) {
@@ -508,21 +632,31 @@ bool LayerTreeModel::dropMimeData(const QMimeData* data, Qt::DropAction action,
 QModelIndex LayerTreeModel::insertNode(std::unique_ptr<Node> node,
                                        const QModelIndex& parent, int32_t row)
 {
+  // The top of the tree is the project entry's.
   Node* parentNode = nodeAt(parent);
+  if (parentNode == m_root.get()) {
+    parentNode = top();
+  }
+  const QModelIndex into = indexOf(parentNode);
   if (parentNode->kind != Node::Kind::Collection) {
     return QModelIndex();
+  }
+  if (parentNode->kml != KmlKind::None) {
+    node->kml = KmlKind::Feature;
+    node->markKmlBelow();
   }
   const int32_t position =
       std::clamp(row, 0, static_cast<int32_t>(parentNode->children.size()));
   // Into a collection that is all off: off too (so what it hid stays
   // hidden, a NetworkLink's document loaded into it included).
   const Qt::CheckState parentBefore = parentNode->checkState();
-  if (parentNode != m_root.get() && parentBefore == Qt::Unchecked) {
+  if (parentNode != m_root.get() && parentNode != m_projectRoot &&
+      parentBefore == Qt::Unchecked) {
     node->setAll(false);
   } else {
     node->recount();
   }
-  beginInsertRows(parent, position, position);
+  beginInsertRows(into, position, position);
   node->parent = parentNode;
   Node* raw = node.get();
   node->rowHint = static_cast<std::size_t>(position);
@@ -557,7 +691,7 @@ QModelIndex LayerTreeModel::addCollection(const QString& name,
 
 bool LayerTreeModel::removeNode(const QModelIndex& index)
 {
-  if (!index.isValid()) {
+  if (!index.isValid() || nodeAt(index)->projectRoot) {
     return false;
   }
   Node* node = nodeAt(index);
@@ -576,11 +710,15 @@ bool LayerTreeModel::removeNode(const QModelIndex& index)
 bool LayerTreeModel::moveNode(const QModelIndex& index,
                               const QModelIndex& newParent, int32_t row)
 {
-  if (!index.isValid()) {
+  if (!index.isValid() || nodeAt(index)->projectRoot) {
     return false;
   }
   Node* node = nodeAt(index);
   Node* destination = nodeAt(newParent);
+  if (destination == m_root.get()) {
+    destination = top();
+  }
+  const QModelIndex into = indexOf(destination);
   if (destination->kind != Node::Kind::Collection ||
       node->isAncestorOf(destination)) {
     return false;
@@ -597,7 +735,7 @@ bool LayerTreeModel::moveNode(const QModelIndex& index,
   // Qt counts the destination row before the move.
   const int32_t destinationChild =
       source == destination && finalRow > sourceRow ? finalRow + 1 : finalRow;
-  if (!beginMoveRows(index.parent(), sourceRow, sourceRow, newParent,
+  if (!beginMoveRows(index.parent(), sourceRow, sourceRow, into,
                      destinationChild)) {
     return false;
   }
@@ -626,10 +764,122 @@ bool LayerTreeModel::moveNode(const QModelIndex& index,
 void LayerTreeModel::clear()
 {
   beginResetModel();
-  m_root->children.clear();
+  top()->children.clear();
   m_root->recount();
   endResetModel();
   stackChanged();
+}
+
+LayerTreeModel::Node* LayerTreeModel::top() const
+{
+  return m_projectRoot != nullptr ? m_projectRoot : m_root.get();
+}
+
+void LayerTreeModel::setProjectRoot(const QString& name)
+{
+  if (m_projectRoot != nullptr) {
+    m_projectRoot->name = name;
+    const QModelIndex index = indexOf(m_projectRoot);
+    emit dataChanged(index, index, {Qt::DisplayRole, Qt::EditRole});
+    return;
+  }
+  beginResetModel();
+  std::unique_ptr<Node> project = std::make_unique<Node>();
+  project->kind = Node::Kind::Collection;
+  project->id = projectRootId();
+  project->name = name;
+  project->projectRoot = true;
+  project->children = std::move(m_root->children);
+  m_root->children.clear();
+  for (const std::unique_ptr<Node>& child : project->children) {
+    child->parent = project.get();
+  }
+  project->parent = m_root.get();
+  m_root->children.push_back(std::move(project));
+  m_projectRoot = m_root->children.back().get();
+  m_root->recount();
+  endResetModel();
+}
+
+QModelIndex LayerTreeModel::projectRoot() const
+{
+  return indexOf(m_projectRoot);
+}
+
+QJsonObject LayerTreeModel::projectRootState() const
+{
+  QJsonObject state;
+  if (m_projectRoot == nullptr) {
+    return state;
+  }
+  // Only what isn't the default.
+  if (m_projectRoot->checkState() == Qt::Unchecked) {
+    state.insert(QStringLiteral("visible"), false);
+  }
+  if (m_projectRoot->opacity != 1.0) {
+    state.insert(QStringLiteral("opacity"), m_projectRoot->opacity);
+  }
+  if (m_projectRoot->compositeAsGroup) {
+    state.insert(QStringLiteral("compositeAsGroup"), true);
+  }
+  return state;
+}
+
+void LayerTreeModel::setProjectRootState(const QJsonObject& state)
+{
+  if (m_projectRoot == nullptr) {
+    return;
+  }
+  m_projectRoot->opacity = std::clamp(
+      state.value(QStringLiteral("opacity")).toDouble(1.0), 0.0, 1.0);
+  m_projectRoot->compositeAsGroup =
+      state.value(QStringLiteral("compositeAsGroup")).toBool(false);
+  if (!state.value(QStringLiteral("visible")).toBool(true)) {
+    m_projectRoot->setAll(false);
+  }
+  m_root->recount();
+  emitSubtreeChanged(indexOf(m_projectRoot));
+}
+
+void LayerTreeModel::setKmlDocument(const QModelIndex& index)
+{
+  if (!index.isValid()) {
+    return;
+  }
+  Node* node = nodeAt(index);
+  node->kml = KmlKind::Document;
+  node->markKmlBelow();
+  emitDataChangedBelow(index);
+}
+
+LayerTreeModel::KmlKind LayerTreeModel::kmlKind(const QModelIndex& index) const
+{
+  return index.isValid() ? nodeAt(index)->kml : KmlKind::None;
+}
+
+QModelIndex LayerTreeModel::kmlDocument(const QModelIndex& index) const
+{
+  return index.isValid() ? indexOf(nodeAt(index)->kmlDocument())
+                         : QModelIndex();
+}
+
+void LayerTreeModel::insertionPoint(const QModelIndex& current,
+                                    QModelIndex* parent, int32_t* row) const
+{
+  // KML: just above its document's entry.
+  const QModelIndex document = kmlDocument(current);
+  const QModelIndex at = document.isValid() ? document : current;
+  if (!at.isValid()) {
+    *parent = projectRoot();
+    *row = 0;
+  } else if (!document.isValid() &&
+             nodeAt(at)->kind == Node::Kind::Collection) {
+    *parent = at;
+    *row = 0;
+  } else {
+    *parent = at.parent();
+    *row = at.row();
+  }
 }
 
 QModelIndex LayerTreeModel::indexOfId(const QString& id) const
@@ -789,6 +1039,14 @@ QJsonArray nodesToJson(const LayerTreeModel& model, const QModelIndex& parent)
                 model.data(index, Qt::CheckStateRole).toInt() != Qt::Unchecked);
     json.insert(QStringLiteral("opacity"),
                 model.data(index, LayerTreeModel::OpacityRole).toDouble());
+    const QString kml = kmlKindName(model.kmlKind(index));
+    if (!kml.isEmpty()) {
+      json.insert(QStringLiteral("kml"), kml);
+    }
+    const QString dir = model.data(index, LayerTreeModel::DirRole).toString();
+    if (!dir.isEmpty()) {
+      json.insert(QStringLiteral("dir"), dir);
+    }
     if (collection) {
       json.insert(
           QStringLiteral("compositeAsGroup"),
@@ -807,7 +1065,7 @@ QJsonArray nodesToJson(const LayerTreeModel& model, const QModelIndex& parent)
 
 QJsonArray LayerTreeModel::toJson() const
 {
-  return nodesToJson(*this, QModelIndex());
+  return nodesToJson(*this, indexOf(top()));
 }
 
 namespace
@@ -846,6 +1104,8 @@ bool nodesFromJson(const QJsonArray& array, NodeType& parent, QString* error)
         json.value(QStringLiteral("opacity")).toDouble(1.0), 0.0, 1.0);
     node->compositeAsGroup =
         json.value(QStringLiteral("compositeAsGroup")).toBool(false);
+    node->kml = kmlKindNamed(json.value(QStringLiteral("kml")).toString());
+    node->dir = json.value(QStringLiteral("dir")).toString();
     if (node->kind == NodeType::Kind::Layer) {
       std::optional<LayerDefinition> definition = LayerDefinition::fromJson(
           json.value(QStringLiteral("definition")).toObject(), error);
@@ -877,9 +1137,17 @@ bool LayerTreeModel::fromJson(const QJsonArray& json, QString* errorString)
   if (!nodesFromJson(json, *root, errorString)) {
     return false;
   }
-  root->recount();
   beginResetModel();
-  m_root = std::move(root);
+  if (m_projectRoot != nullptr) {
+    // Below the project entry, which stays.
+    m_projectRoot->children = std::move(root->children);
+    for (const std::unique_ptr<Node>& child : m_projectRoot->children) {
+      child->parent = m_projectRoot;
+    }
+  } else {
+    m_root = std::move(root);
+  }
+  m_root->recount();
   endResetModel();
   stackChanged();
   return true;

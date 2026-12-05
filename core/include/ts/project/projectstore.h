@@ -33,6 +33,7 @@
 #include <vector>
 
 #include <QDateTime>
+#include <QJsonValue>
 #include <QString>
 #include <QStringList>
 
@@ -205,6 +206,32 @@ public:
                                             const QString& name,
                                             const Project& project,
                                             QString* errorString);
+
+  /**
+   * Makes a new project @p name in @p parentDir (refused as create()
+   * refuses) from a folder of the tree of the project folder
+   * @p projectDir: @p project holds what is in it, with paths as in the
+   * original. The data in the folder's own folder @p folderRelative
+   * (`data/Survey`; empty for none) becomes the new project's `data`,
+   * hard-linked or copied as copyProject() does it, and @p project's
+   * paths in it are changed to match; other paths (linked files) are
+   * kept. Returns the new project file, or nothing and sets
+   * @p errorString (nothing is left behind then).
+   */
+  static std::optional<QString>
+  copyFolderAsProject(const QString& projectDir, const QString& folderRelative,
+                      const QString& parentDir, const QString& name,
+                      const Project& project, QString* errorString);
+
+  /**
+   * Returns @p value with every data path in it (the `path` and `dir`
+   * members, at any depth) that is @p from, or is inside @p from, moved
+   * to @p to; sets @p changed if any was.
+   *
+   * @reentrant
+   */
+  static QJsonValue movedPaths(const QJsonValue& value, const QString& from,
+                               const QString& to, bool* changed);
 
   /**
    * Opens the project whose project file is @p projectFile, closing any

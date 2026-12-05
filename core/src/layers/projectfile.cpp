@@ -27,8 +27,8 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
 
+#include "ts/base/replacefile.h"
 #include "ts/time/timeextent.h"
 
 namespace ts
@@ -200,17 +200,14 @@ std::optional<Project> projectFromJson(const QByteArray& json,
 bool saveProject(const QString& path, const Project& project,
                  QString* errorString)
 {
-  QSaveFile file(path);
-  if (file.open(QIODevice::WriteOnly)) {
-    const QByteArray json = projectToJson(project);
-    if (file.write(json) == json.size() && file.commit()) {
-      return true;
-    }
+  QString why;
+  if (replaceFile(path, projectToJson(project), &why)) {
+    return true;
   }
   if (errorString) {
     *errorString =
         QCoreApplication::translate("ts::ProjectFile", "Could not write %1: %2")
-            .arg(path, file.errorString());
+            .arg(path, why);
   }
   return false;
 }

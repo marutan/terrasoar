@@ -29,7 +29,7 @@ layers at the opacity you choose, and saved with your project.
 6. Read the lines under the list: which coordinate system will be used,
    who to credit, and the server's own terms. Then press **Add**.
 
-The layer goes to the top of the Layers panel (or into the collection you
+The layer goes to the top of the Layers panel (or into the folder you
 had selected). Move it, hide it or change its opacity like any layer.
 
 ## What is here

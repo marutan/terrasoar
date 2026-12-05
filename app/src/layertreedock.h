@@ -55,10 +55,11 @@ struct LayerDefinition;
 
 /**
  * Shows the layer tree in a tree view: check boxes for visibility, drag
- * and drop to reorder or move between collections, double click to
- * rename. Below it: buttons to add layers and collections and to remove
- * entries, an opacity slider and, for collections, "Composite as group"
- * for the selected entry.
+ * and drop to reorder or move between folders (collections), double click
+ * to rename; a KML document's entry has a pin and a greyed "KML" after its
+ * name. Below it: buttons to add layers and folders and to remove
+ * entries (not the project's), an opacity slider and, for folders,
+ * "Composite as group" for the selected entry.
  *
  * Changes go straight into the model, which the globe view follows, so
  * they show in the next frame.
@@ -122,7 +123,7 @@ public:
 
   /**
    * Returns the context menu for @p index: the node's actions, then its
-   * Time menu; null if it has none.
+   * Time menu, then Add Folder; null for no entry.
    */
   QMenu* contextMenu(const QModelIndex& index);
 
@@ -133,9 +134,10 @@ public:
   void setGroupCompositingAvailable(bool available);
 
   /**
-   * Adds a layer showing @p definition where the user is: at the top of
-   * the selected collection, else above the selected entry, else at the
-   * top.
+   * Adds a layer showing @p definition where the user is
+   * (LayerTreeModel::insertionPoint()): at the top of the selected
+   * folder, else above the selected entry (above the document for KML),
+   * else at the top of the project.
    */
   void addLayer(const LayerDefinition& definition);
 

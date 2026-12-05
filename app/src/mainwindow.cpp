@@ -28,6 +28,7 @@
 #include <future>
 #include <memory>
 #include <optional>
+#include <set>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -130,6 +131,7 @@
 #include "ts/orbits/sun.h"
 #include "ts/packs/basepack.h"
 #include "ts/packs/packmanifest.h"
+#include "ts/project/projectfoldersync.h"
 #include "ts/project/projectstore.h"
 #include "ts/projection/projection.h"
 #include "ts/providers/providerregistry.h"
@@ -372,7 +374,8 @@ void addDefaultLayers(LayerTreeModel* model, bool basePack)
       if (definition.id == QLatin1String("builtin:terrain")) {
         // At the bottom: it is drawn as the surface, under everything.
         const QModelIndex terrain =
-            model->addLayer(definition, QModelIndex(), model->rowCount());
+            model->addLayer(definition, model->projectRoot(),
+                            model->rowCount(model->projectRoot()));
         model->setData(terrain, Qt::Unchecked, Qt::CheckStateRole);
       }
     }
@@ -388,6 +391,8 @@ MainWindow::MainWindow(QWidget* parent)
       m_registry(std::make_unique<ProviderRegistry>())
 {
   setObjectName(QStringLiteral("mainWindow"));
+  // Everything in the tree is in the project's entry.
+  m_layers->setProjectRoot(tr("No project"));
   // WMS tiles are kept on disk between runs; the network client starts
   // with the first WMS layer.
   WmsProviderSettings wms;
@@ -577,6 +582,7 @@ MainWindow::MainWindow(QWidget* parent)
 
   resize(1024, 768);
   m_autosaver = new ProjectAutosaver([this]() { return autosave(); }, this);
+  createFolderSync();
   watchForChanges();
   updateProjectActions();
 }
@@ -587,6 +593,7 @@ MainWindow::~MainWindow()
   if (m_store) {
     saveProject(nullptr);
   }
+  m_folderSync->setStore(nullptr);
   m_store.reset();
   if (m_profileCancel) {
     m_profileCancel->store(true);
@@ -2125,10 +2132,14 @@ bool MainWindow::openKml(const QString& path, QString* errorString)
   if (!document) {
     return false;
   }
-  addKmlFeature(*document, document->root, QString(), QModelIndex(), 0);
+  // Where the user is, never inside other KML.
+  QModelIndex parent;
+  int32_t row = 0;
+  m_layers->insertionPoint(m_layerDock->currentIndex(), &parent, &row);
+  const QModelIndex added =
+      addKmlFeature(*document, document->root, QString(), parent, row);
   const QString rootId =
-      m_layers->data(m_layers->index(0, 0), LayerTreeModel::NodeIdRole)
-          .toString();
+      m_layers->data(added, LayerTreeModel::NodeIdRole).toString();
   m_kmlRoots[rootId] = absolute;
   m_kmlOpened[rootId] = document;
   updateKmlActions();
@@ -2182,10 +2193,27 @@ MainWindow::readKmlInBackground(const QString& path, QString* errorString)
   return read.first;
 }
 
-void MainWindow::addKmlFeature(const KmlDocument& document,
-                               const KmlFeature& container,
-                               const QString& featurePath,
-                               const QModelIndex& parent, int32_t row)
+QModelIndex MainWindow::addKmlFeature(const KmlDocument& document,
+                                      const KmlFeature& container,
+                                      const QString& featurePath,
+                                      const QModelIndex& parent, int32_t row)
+{
+  const QModelIndex into = parent.isValid() ? parent : m_layers->projectRoot();
+  const QPersistentModelIndex kept(into);
+  const int32_t at = std::clamp(row, 0, m_layers->rowCount(into));
+  addKmlFeatureEntries(document, container, featurePath, into, at);
+  const QModelIndex added = m_layers->index(at, 0, kept);
+  if (featurePath.isEmpty() &&
+      m_layers->kmlKind(kept) == LayerTreeModel::KmlKind::None) {
+    m_layers->setKmlDocument(added);
+  }
+  return added;
+}
+
+void MainWindow::addKmlFeatureEntries(const KmlDocument& document,
+                                      const KmlFeature& container,
+                                      const QString& featurePath,
+                                      const QModelIndex& parent, int32_t row)
 {
   // What is drawn changes once for all the entries, not once each.
   const LayerTreeModel::StackChangeBatch batch(*m_layers);
@@ -2718,6 +2746,16 @@ std::vector<QAction*> MainWindow::nodeActions(const QModelIndex& index,
   }
   const std::vector<QAction*> fly = flyThereActions(id, parent);
   actions.insert(actions.end(), fly.begin(), fly.end());
+  if (m_store &&
+      m_layers->data(index, LayerTreeModel::IsCollectionRole).toBool() &&
+      m_layers->kmlKind(index) == LayerTreeModel::KmlKind::None &&
+      !m_layers->data(index, LayerTreeModel::IsProjectRootRole).toBool()) {
+    QAction* save = new QAction(tr("Save as Project…"), parent);
+    save->setObjectName(QStringLiteral("saveFolderAsProjectAction"));
+    connect(save, &QAction::triggered, this,
+            [this, id]() { saveFolderAsProjectDialog(id); });
+    actions.push_back(save);
+  }
   const std::vector<QAction*> satellites = satelliteNodeActions(id, parent);
   actions.insert(actions.end(), satellites.begin(), satellites.end());
   const std::vector<QAction*> aircraft = aircraftNodeActions(id, parent);
@@ -3648,6 +3686,7 @@ bool MainWindow::openStore(std::unique_ptr<ProjectStore> store,
     saveProject(nullptr);
   }
   m_store = std::move(store);
+  m_folderSync->setStore(m_store.get());
   applyProject(*project);
   openSettings()->setValue(QStringLiteral("projects/last"),
                            m_store->projectFile());
@@ -3659,7 +3698,7 @@ void MainWindow::applyProject(const Project& project)
 {
   // Showing a project isn't a change to it.
   m_autosaver->setSuspended(true);
-  m_projectName = project.name;
+  setProjectName(project.name);
   // The KML of the project before is gone with its entries.
   m_kmlEdits.clear();
   m_kmlRoots.clear();
@@ -3672,6 +3711,7 @@ void MainWindow::applyProject(const Project& project)
   if (!m_layers->fromJson(project.layers, &error)) {
     statusBar()->showMessage(error, 10000);
   }
+  m_layers->setProjectRootState(project.root);
   openKmlProjectEntries(project.kml);
   if (m_globeView) {
     // An unknown projection (a newer program's) keeps the current one.
@@ -3790,7 +3830,8 @@ bool MainWindow::saveProjectCopy(const QString& parentDir, const QString& name,
       return false;
     }
     m_store = std::move(store);
-    m_projectName = name;
+    m_folderSync->setStore(m_store.get());
+    setProjectName(name);
     openSettings()->setValue(QStringLiteral("projects/last"), *file);
     updateProjectActions();
     return true;
@@ -3828,9 +3869,10 @@ void MainWindow::closeProject()
 {
   if (m_store) {
     saveProject(nullptr);
+    m_folderSync->setStore(nullptr);
     m_store.reset();
   }
-  m_projectName.clear();
+  setProjectName(QString());
   updateProjectActions();
 }
 
@@ -3840,6 +3882,7 @@ Project MainWindow::currentProject()
   applyKmlVisibility();
   Project project;
   project.name = m_projectName;
+  project.root = m_layers->projectRootState();
   project.camera = m_globeView ? m_globeView->controller().camera().pose()
                                : GlobeView::homePose();
   if (m_globeView) {
@@ -3900,6 +3943,151 @@ void MainWindow::watchForChanges()
       m_autosaver->viewChanged();
     }
   });
+}
+
+namespace
+{
+
+/** The entry @p id in the tree JSON @p layers, at any depth; empty if none. */
+QJsonObject layerEntry(const QJsonArray& layers, const QString& id)
+{
+  // NOLINTNEXTLINE(modernize-loop-convert)
+  for (int32_t i = 0; i < layers.size(); ++i) {
+    QJsonObject entry = layers.at(i).toObject();
+    if (entry.value(QStringLiteral("id")).toString() == id) {
+      return entry;
+    }
+    const QJsonObject inside =
+        layerEntry(entry.value(QStringLiteral("children")).toArray(), id);
+    if (!inside.isEmpty()) {
+      return inside;
+    }
+  }
+  return QJsonObject();
+}
+
+/** Adds the ids of the entries in @p layers, at any depth, to @p ids. */
+void collectLayerIds(const QJsonArray& layers, std::set<QString>* ids)
+{
+  // NOLINTNEXTLINE(modernize-loop-convert)
+  for (int32_t i = 0; i < layers.size(); ++i) {
+    const QJsonObject entry = layers.at(i).toObject();
+    ids->insert(entry.value(QStringLiteral("id")).toString());
+    collectLayerIds(entry.value(QStringLiteral("children")).toArray(), ids);
+  }
+}
+
+} // namespace
+
+// The folder, then where the project goes and its name, as named.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+bool MainWindow::saveFolderAsProject(const QString& folderId,
+                                     const QString& parentDir,
+                                     const QString& name, QString* errorString)
+{
+  const QModelIndex folder = m_layers->indexOfId(folderId);
+  if (!m_store || !folder.isValid()) {
+    if (errorString != nullptr) {
+      *errorString = tr("No project is open.");
+    }
+    return false;
+  }
+  // Saved first: the data on disk is then what the tree says.
+  if (!saveProject(errorString)) {
+    return false;
+  }
+  const Project whole = currentProject();
+  const QJsonObject entry = layerEntry(whole.layers, folderId);
+  Project project = whole;
+  project.layers = entry.value(QStringLiteral("children")).toArray();
+  // The folder's own state is the new project entry's.
+  project.root = QJsonObject();
+  if (!entry.value(QStringLiteral("visible")).toBool(true)) {
+    project.root.insert(QStringLiteral("visible"), false);
+  }
+  if (entry.value(QStringLiteral("opacity")).toDouble(1.0) != 1.0) {
+    project.root.insert(QStringLiteral("opacity"),
+                        entry.value(QStringLiteral("opacity")));
+  }
+  if (entry.value(QStringLiteral("compositeAsGroup")).toBool()) {
+    project.root.insert(QStringLiteral("compositeAsGroup"), true);
+  }
+  // Only the KML documents in the folder.
+  std::set<QString> ids;
+  collectLayerIds(project.layers, &ids);
+  project.kml = QJsonArray();
+  // NOLINTNEXTLINE(modernize-loop-convert)
+  for (int32_t i = 0; i < whole.kml.size(); ++i) {
+    const QJsonObject kml = whole.kml.at(i).toObject();
+    if (ids.count(kml.value(QStringLiteral("node")).toString()) != 0) {
+      project.kml.append(kml);
+    }
+  }
+  return ProjectStore::copyFolderAsProject(
+             m_store->projectDir(),
+             m_layers->data(folder, LayerTreeModel::DirRole).toString(),
+             parentDir, name, project, errorString)
+      .has_value();
+}
+
+void MainWindow::saveFolderAsProjectDialog(const QString& folderId)
+{
+  const QModelIndex folder = m_layers->indexOfId(folderId);
+  if (!m_store || !folder.isValid()) {
+    return;
+  }
+  NewProjectDialog dialog(
+      tr("Save as Project"), m_layers->data(folder).toString(),
+      QFileInfo(m_store->projectDir()).absolutePath(), this);
+  if (dialog.exec() != QDialog::Accepted) {
+    return;
+  }
+  QString error;
+  if (!saveFolderAsProject(folderId, dialog.location(), dialog.name(),
+                           &error)) {
+    QMessageBox::warning(this, tr("Save as Project"), error);
+    return;
+  }
+  statusBar()->showMessage(
+      tr("The folder was saved as the project %1.").arg(dialog.name()), 10000);
+}
+
+void MainWindow::setProjectName(const QString& name)
+{
+  m_projectName = name;
+  m_layers->setProjectRoot(name.isEmpty() ? tr("No project") : name);
+  setWindowTitle(m_store ? m_projectName : programName());
+}
+
+void MainWindow::createFolderSync()
+{
+  m_folderSync = new ProjectFolderSync(m_layers, this);
+  // A move is recorded only by the journal until the project is saved.
+  connect(m_folderSync, &ProjectFolderSync::moved, this,
+          [this]() { autosave(); });
+  connect(m_folderSync, &ProjectFolderSync::failed, this,
+          [this](const QString& message) {
+            QMessageBox* box = new QMessageBox(
+                QMessageBox::Warning, tr("Layers"),
+                tr("The project's data couldn't be moved, so the change "
+                   "was undone. %1")
+                    .arg(message),
+                QMessageBox::Ok, this);
+            box->setObjectName(QStringLiteral("folderSyncFailedBox"));
+            box->setAttribute(Qt::WA_DeleteOnClose);
+            box->open();
+          });
+  // The project entry renamed: the project's name (not its folder's).
+  connect(m_layers, &QAbstractItemModel::dataChanged, this,
+          [this](const QModelIndex& topLeft) {
+            const QModelIndex root = m_layers->projectRoot();
+            if (m_store && topLeft == root &&
+                m_layers->data(root).toString() != m_projectName &&
+                !m_layers->data(root).toString().isEmpty()) {
+              m_projectName = m_layers->data(root).toString();
+              setWindowTitle(m_projectName);
+            }
+          });
 }
 
 void MainWindow::updateProjectActions()

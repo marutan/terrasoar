@@ -30,11 +30,15 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimeZone>
 #include <QtTest>
 
+#include "ts/layers/layerdefinition.h"
+#include "ts/layers/layertreemodel.h"
 #include "ts/layers/projectfile.h"
+#include "ts/project/projectfoldersync.h"
 #include "ts/project/projectstore.h"
 
 #include "concurrency.h"
@@ -89,6 +93,27 @@ QString pathIn(const ts::Project& project)
       .value(QStringLiteral("data"))
       .toObject()
       .value(QStringLiteral("path"))
+      .toString();
+}
+
+/** A layer showing the file at @p path. */
+ts::LayerDefinition fileLayer(const QString& path)
+{
+  ts::LayerDefinition definition;
+  definition.id = QStringLiteral("user:file");
+  definition.type = ts::LayerType::Imagery;
+  definition.name = QFileInfo(path).fileName();
+  QJsonObject source;
+  source.insert(QStringLiteral("kind"), QStringLiteral("file"));
+  source.insert(QStringLiteral("path"), path);
+  definition.source = source;
+  return definition;
+}
+
+QString layerPath(const ts::LayerTreeModel& model, const QModelIndex& index)
+{
+  return model.layerDefinition(index)
+      .source.value(QStringLiteral("path"))
       .toString();
 }
 
@@ -592,6 +617,166 @@ private slots:
         dir, QDir(dir).filePath(QStringLiteral("data")), QStringLiteral("In"),
         ts::Project(), &error));
     QVERIFY(!QFileInfo::exists(QDir(dir).filePath(QStringLiteral("data/In"))));
+  }
+
+  void folderSyncMovesData()
+  {
+    QTemporaryDir parent;
+    QString error;
+    const std::optional<QString> file = ts::ProjectStore::create(
+        parent.path(), QStringLiteral("Sync"), ts::Project(), &error);
+    ts::ProjectStore store;
+    if (!file || !store.open(*file, &error)) {
+      QFAIL(qPrintable(error));
+    }
+    const QDir project(store.projectDir());
+    QImage image(4, 4, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QVERIFY(image.save(project.filePath(QStringLiteral("data/map.png"))));
+    QVERIFY(writeFile(project.filePath(QStringLiteral("data/map.pgw")),
+                      "0.25\n0\n0\n-0.25\n-10\n50\n"));
+    ts::LayerTreeModel model;
+    model.setProjectRoot(QStringLiteral("Sync"));
+    const QModelIndex root = model.projectRoot();
+    const QPersistentModelIndex layer =
+        model.addLayer(fileLayer(QStringLiteral("data/map.png")));
+    const QPersistentModelIndex linked = model.addLayer(
+        fileLayer(parent.filePath(QStringLiteral("elsewhere.png"))), root, 1);
+    const QPersistentModelIndex folder =
+        model.addCollection(QStringLiteral("Survey"), root, 2);
+    ts::ProjectFolderSync sync(&model);
+    sync.setStore(&store);
+    QSignalSpy moved(&sync, &ts::ProjectFolderSync::moved);
+    QSignalSpy paths(&sync, &ts::ProjectFolderSync::pathsMoved);
+    QSignalSpy failed(&sync, &ts::ProjectFolderSync::failed);
+
+    // Into a folder with no folder on disk yet: made, the file and the one
+    // that goes with it moved there.
+    QVERIFY(model.moveNode(layer, folder, 0));
+    QCOMPARE(model.data(folder, ts::LayerTreeModel::DirRole).toString(),
+             QStringLiteral("data/Survey"));
+    QVERIFY(QFileInfo::exists(
+        project.filePath(QStringLiteral("data/Survey/map.png"))));
+    QVERIFY(QFileInfo::exists(
+        project.filePath(QStringLiteral("data/Survey/map.pgw"))));
+    QVERIFY(
+        !QFileInfo::exists(project.filePath(QStringLiteral("data/map.png"))));
+    QCOMPARE(layerPath(model, layer), QStringLiteral("data/Survey/map.png"));
+    QCOMPARE(moved.size(), 1);
+    QCOMPARE(paths.size(), 1);
+    QCOMPARE(paths.at(0).at(0).toString(), QStringLiteral("data/map.png"));
+    QCOMPARE(paths.at(0).at(1).toString(),
+             QStringLiteral("data/Survey/map.png"));
+
+    // The folder renamed: its folder on disk too.
+    QVERIFY(model.setData(folder, QStringLiteral("Roads")));
+    QCOMPARE(model.data(folder, ts::LayerTreeModel::DirRole).toString(),
+             QStringLiteral("data/Roads"));
+    QCOMPARE(layerPath(model, layer), QStringLiteral("data/Roads/map.png"));
+    QVERIFY(QFileInfo::exists(
+        project.filePath(QStringLiteral("data/Roads/map.png"))));
+    QCOMPARE(moved.size(), 2);
+
+    // The folder moved into another: nested on disk.
+    const QPersistentModelIndex region =
+        model.addCollection(QStringLiteral("Region"), root, 0);
+    QVERIFY(model.moveNode(folder, region, 0));
+    QCOMPARE(model.data(folder, ts::LayerTreeModel::DirRole).toString(),
+             QStringLiteral("data/Region/Roads"));
+    QCOMPARE(layerPath(model, layer),
+             QStringLiteral("data/Region/Roads/map.png"));
+    QVERIFY(QFileInfo::exists(
+        project.filePath(QStringLiteral("data/Region/Roads/map.pgw"))));
+
+    // A linked file, and moves within a folder: nothing on disk.
+    QVERIFY(model.moveNode(linked, region, 0));
+    QCOMPARE(layerPath(model, linked),
+             parent.filePath(QStringLiteral("elsewhere.png")));
+    QVERIFY(model.moveNode(linked, region, 1));
+    QCOMPARE(moved.size(), 3);
+    QVERIFY(failed.isEmpty());
+
+    // A move that fails on disk (a file is where the folder would be) is
+    // undone and said.
+    QVERIFY(writeFile(project.filePath(QStringLiteral("data/blocked")), "x"));
+    const QPersistentModelIndex blocked =
+        model.addCollection(QStringLiteral("Blocked"), root, 0);
+    QVERIFY(model.setData(blocked, QStringLiteral("data/blocked/inside"),
+                          ts::LayerTreeModel::DirRole));
+    QVERIFY(model.moveNode(layer, blocked, 0));
+    QCOMPARE(failed.size(), 1);
+    QCoreApplication::processEvents();
+    QCOMPARE(layer.parent(), QModelIndex(folder));
+    QCOMPARE(layerPath(model, layer),
+             QStringLiteral("data/Region/Roads/map.png"));
+    QVERIFY(QFileInfo::exists(
+        project.filePath(QStringLiteral("data/Region/Roads/map.png"))));
+
+    // With no project, nothing.
+    sync.setStore(nullptr);
+    QVERIFY(model.setData(folder, QStringLiteral("Paths")));
+    QCOMPARE(model.data(folder, ts::LayerTreeModel::DirRole).toString(),
+             QStringLiteral("data/Region/Roads"));
+  }
+
+  void folderAsProject()
+  {
+    QTemporaryDir parent;
+    QString error;
+    const std::optional<QString> file = ts::ProjectStore::create(
+        parent.path(), QStringLiteral("Whole"), ts::Project(), &error);
+    if (!file) {
+      QFAIL(qPrintable(error));
+    }
+    const QString dir = QFileInfo(*file).absolutePath();
+    QVERIFY(writeFile(
+        QDir(dir).filePath(QStringLiteral("data/Survey/Roads/doc.kml")),
+        "<kml/>"));
+    QVERIFY(
+        writeFile(QDir(dir).filePath(QStringLiteral("data/Other/x.kml")), "x"));
+    ts::Project project =
+        projectWith(QStringLiteral("data/Survey/Roads/doc.kml"));
+    const std::optional<QString> out = ts::ProjectStore::copyFolderAsProject(
+        dir, QStringLiteral("data/Survey"), parent.path(),
+        QStringLiteral("Out"), project, &error);
+    if (!out) {
+      QFAIL(qPrintable(error));
+    }
+    const QString outDir = QFileInfo(*out).absolutePath();
+    // The folder's data is the new project's data; nothing else came.
+    QCOMPARE(
+        readFile(QDir(outDir).filePath(QStringLiteral("data/Roads/doc.kml"))),
+        QByteArray("<kml/>"));
+    QVERIFY(!QFileInfo::exists(
+        QDir(outDir).filePath(QStringLiteral("data/Other"))));
+    const std::optional<ts::Project> loaded = ts::loadProject(*out, &error);
+    QCOMPARE(loaded ? pathIn(*loaded) : QString(),
+             QStringLiteral("data/Roads/doc.kml"));
+    QCOMPARE(loaded ? loaded->name : QString(), QStringLiteral("Out"));
+    // A folder with no data: an empty data folder.
+    const std::optional<QString> empty = ts::ProjectStore::copyFolderAsProject(
+        dir, QString(), parent.path(), QStringLiteral("Empty"), ts::Project(),
+        &error);
+    if (!empty) {
+      QFAIL(qPrintable(error));
+    }
+    QVERIFY(QDir(QDir(QFileInfo(*empty).absolutePath())
+                     .filePath(QStringLiteral("data")))
+                .isEmpty());
+    // movedPaths: only whole names.
+    bool changed = false;
+    QJsonObject paths;
+    paths.insert(QStringLiteral("path"), QStringLiteral("data/Survey2/a"));
+    paths.insert(QStringLiteral("dir"), QStringLiteral("data/Survey"));
+    const QJsonObject moved =
+        ts::ProjectStore::movedPaths(paths, QStringLiteral("data/Survey"),
+                                     QStringLiteral("data"), &changed)
+            .toObject();
+    QVERIFY(changed);
+    QCOMPARE(moved.value(QStringLiteral("path")).toString(),
+             QStringLiteral("data/Survey2/a"));
+    QCOMPARE(moved.value(QStringLiteral("dir")).toString(),
+             QStringLiteral("data"));
   }
 
   // Thread safety: copyInto() and the static helpers are reentrant; many

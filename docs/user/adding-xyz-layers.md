@@ -35,7 +35,7 @@ kept offline like a [WMS](adding-wms-layers.md) or
    doesn't know, a missing `{y}`), the line under the fields says what.
    Otherwise press **Add**.
 
-The layer goes to the top of the Layers panel (or into the collection you
+The layer goes to the top of the Layers panel (or into the folder you
 had selected).
 
 ## The listed services

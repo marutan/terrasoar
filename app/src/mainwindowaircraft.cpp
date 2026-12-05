@@ -194,7 +194,11 @@ void MainWindow::connectAdsbReceiver()
 
 QString MainWindow::addAircraftLayer(const LayerDefinition& definition)
 {
-  const QModelIndex index = m_layers->addLayer(definition);
+  // Where the user is, never inside KML.
+  QModelIndex parent;
+  int32_t row = 0;
+  m_layers->insertionPoint(m_layerDock->currentIndex(), &parent, &row);
+  const QModelIndex index = m_layers->addLayer(definition, parent, row);
   return m_layers->data(index, LayerTreeModel::NodeIdRole).toString();
 }
 
