@@ -34,6 +34,8 @@ directly. Qt Test options work as usual:
 | `TS_XYZ_CATALOGUE_URL=<url>` | The same for the Add XYZ Tile Layer dialog |
 | `TS_WFS_CATALOGUE_URL=<url>` | The same for the Add Web Feature Service (WFS) Layer dialog |
 | `TS_BASEPACK_DIR=<dir>` | The application and `tests/ui` use the base pack in `<dir>` (`tests/ui` sets it to a fixture pack itself); `tests/packager` also checks the real pack there, and `tests/globe` compares its golden images |
+| `TS_PROJECTS_DIR=<dir>` | The application makes and looks for projects (the default project included) in `<dir>` instead of `TerraSoar` in the documents folder; `tests/project`, `tests/ui` and `tests/smoke` set it to a temporary folder |
+| `TS_CONFIG_DIR=<dir>` | The application keeps its settings (`terrasoar.ini`, the project used last among them) in `<dir>`; `tests/smoke` sets it |
 | `TS_EXPECT_SOFTWARE_GL=1` | The GL context must be a software rasteriser such as llvmpipe (CI) |
 | `LIBGL_ALWAYS_SOFTWARE=1` | Make Mesa use llvmpipe |
 | `QT_OPENGL=software` | Windows: Qt loads `opengl32sw.dll` instead of the system OpenGL |

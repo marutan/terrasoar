@@ -122,13 +122,38 @@ The clock's time is saved in projects.
 ## Projects
 
 A project keeps the layer list (with each layer's settings, such as
-opacity, exaggeration and hillshade) and the view.
+opacity, exaggeration and hillshade), the view and the clock. A project
+is a folder: it holds the project file (`<name>.terrasoar`) and a `data`
+folder for the project's own data.
 
-- **File → Save Project** (Ctrl+S) / **Save Project As…** writes a
-  `.terrasoar` file.
-- **File → Open Project…** (Ctrl+O) replaces the layers and view with a
-  saved project.
+Terra Soar always works in a project, and **saves it as you go**: a
+change to the layers is saved a moment after you make it, and the view
+every few seconds while it moves and when you quit. There is no Save to
+remember. The first time it starts, Terra Soar makes the project
+**default** in the `TerraSoar` folder in your documents; after that it
+starts in the project you used last.
 
-Project files are small text files. Elevation files are referred to by
-their path, so keep them where they were, or open the project and add
-them again.
+- **File → New Project…** (Ctrl+N) asks for a name and where to put it,
+  makes the project's folder there with the layers a new project starts
+  with, and changes to it. A project can't be made inside another
+  project's folder.
+- **File → Open Project…** (Ctrl+O) changes to another project: choose
+  its `.terrasoar` file.
+- **File → Open Default Project** changes back to the default project
+  (greyed out when you are in it).
+- **File → Save Copy of Project As…** saves a copy of the project, with
+  its data, as a new project; you stay in this one.
+- **File → Restore Earlier Version…** puts the project back as it was
+  earlier. While a project changes, a version is kept every ten minutes
+  (the last ten are kept); restoring keeps the version it replaces, so a
+  restore can be undone the same way.
+
+A project can be open in only one Terra Soar window at a time: opening it
+in a second one says where it is open.
+
+Projects saved by Terra Soar 0.0.9 and earlier (single `.terrasoar`
+files) can't be opened: add their layers again in a new project.
+
+Elevation and imagery files are referred to by their path, so keep them
+where they were, or open the project and add them again.
+

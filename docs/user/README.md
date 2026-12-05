@@ -12,7 +12,7 @@ ADS-B, ships from AIS, your own elevation files and web terrain services.
 2. [Getting around](getting-around.md): the globe and the map, the mouse
    and keyboard, the status bar.
 3. [Layers and projects](layers.md): the layer list, collections, opacity,
-   saving and opening projects.
+   projects (saved as you go, new, open, copies and earlier versions).
 4. [Adding WMS layers](adding-wms-layers.md): imagery and maps from web map
    servers.
 5. [Adding WMTS layers](adding-wmts-layers.md): ready-made map tiles from

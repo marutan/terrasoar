@@ -28,8 +28,12 @@ namespace ts
 
 QString settingsFilePath()
 {
-  return QDir(QStandardPaths::writableLocation(
-                  QStandardPaths::AppConfigLocation))
+  // TS_CONFIG_DIR: the tests that start the program give it settings of
+  // its own, on every system.
+  const QString overridden = qEnvironmentVariable("TS_CONFIG_DIR");
+  return QDir(overridden.isEmpty() ? QStandardPaths::writableLocation(
+                                         QStandardPaths::AppConfigLocation)
+                                   : overridden)
       .filePath(QStringLiteral("terrasoar.ini"));
 }
 

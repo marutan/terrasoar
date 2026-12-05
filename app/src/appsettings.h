@@ -37,7 +37,8 @@ namespace ts
 /**
  * Returns the settings file: `terrasoar.ini` in the per-user
  * configuration directory (QStandardPaths::AppConfigLocation), so tests
- * running with QStandardPaths' test mode use a file of their own.
+ * running with QStandardPaths' test mode use a file of their own; in the
+ * folder the environment variable `TS_CONFIG_DIR` names, if it is set.
  */
 QString settingsFilePath();
 

@@ -10,6 +10,30 @@ only).
 open project folder. The project file's JSON is described in
 [layer-model.md](layer-model.md#project-files).
 
+## In the program
+
+- The program always works in a project. At start-up it opens the one
+  used last (the setting `projects/last`), else the default project,
+  `default` in the projects folder, made the first time with the layers a
+  new project starts with. If neither opens (both open in other
+  programs), the window works without a project and says that nothing
+  will be saved; **Save Copy of Project As** then saves what is shown as a
+  new project, which becomes the open one. A project given on the command
+  line is opened instead.
+- **Autosave** (`ProjectAutosaver`, `app/src/projectautosaver.h`): a
+  change to the layer tree (rows added, removed or moved, names, ticks,
+  opacity; not a layer's status) is saved one second after the last one;
+  a change of the view (camera, globe or map, projection, a clock started,
+  stopped or set) within ten seconds. Opening a project is no change. No
+  timer runs while nothing changes, so an idle program does nothing. The
+  project is also saved, as it is, when the window closes and before
+  changing to another project. A backup is taken after a save when one is
+  due.
+- File menu: New Project (Ctrl+N), Open Project (Ctrl+O), Open Default
+  Project (greyed out in it), Save Copy of Project As (`copyProject()`,
+  data hard-linked where it can be), Restore Earlier Version (the
+  backups, newest first).
+
 ## The folder
 
 ```

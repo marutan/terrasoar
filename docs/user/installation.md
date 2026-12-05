@@ -59,7 +59,7 @@ Three ways, all with the base pack:
 | --- | --- | --- |
 | Data packs | `%LOCALAPPDATA%\Terra Soar\terrasoar\packs` | `~/.local/share/Terra Soar/terrasoar/packs` |
 | Saved web tiles, offline regions | `%LOCALAPPDATA%\Terra Soar\terrasoar\cache` | `~/.cache/Terra Soar/terrasoar` |
-| Projects | wherever you save them (`*.terrasoar`) | the same |
+| Projects | `Documents\TerraSoar` (the default project), or wherever you make them | `~/Documents/TerraSoar`, or wherever you make them |
 
 The Flatpak keeps its files inside its sandbox, under
 `~/.var/app/io.github.marutan.TerraSoar/`.

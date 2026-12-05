@@ -55,6 +55,7 @@
 #include "ts/vector/vectorstyle.h"
 
 class QAction;
+class QCloseEvent;
 class QActionGroup;
 class QModelIndex;
 class QDragEnterEvent;
@@ -100,6 +101,9 @@ class OfflineRegionManager;
 class OfflineRegionsDialog;
 class PackManager;
 class PackManagerDialog;
+class ProjectAutosaver;
+class ProjectStore;
+struct Project;
 class ProgramClock;
 class ProviderRegistry;
 class TimeBar;
@@ -137,11 +141,67 @@ public:
   LayerTreeModel* layerModel() const { return m_layers; }
 
   /**
-   * Opens the project at @p path: replaces the layer tree and moves the
-   * camera. Returns false and sets @p errorString on failure (the current
-   * project stays).
+   * Opens the project whose project file is @p path (File → Open
+   * Project): saves and closes the one open, then shows the new one's
+   * layers, camera and clock, and remembers it as the project to start
+   * in. Returns false and sets @p errorString on failure (the current
+   * project stays open).
    */
   bool openProject(const QString& path, QString* errorString);
+
+  /**
+   * Opens the project to start in: the one used last, else the default
+   * project (made if missing). Sets @p message to why the last one
+   * wasn't opened, if it wasn't. Returns false if no project could be
+   * opened; the window then works without one, saving nothing.
+   */
+  bool openStartupProject(QString* message);
+
+  /**
+   * Makes the project @p name in the folder @p parentDir, with the layers
+   * a new project starts with, and opens it (File → New Project). Refused
+   * inside another project.
+   */
+  bool newProject(const QString& parentDir, const QString& name,
+                  QString* errorString);
+
+  /** Opens the default project, made if missing (File → Open Default Project).
+   */
+  bool openDefaultProject(QString* errorString);
+
+  /**
+   * Saves the open project now if anything is waiting to be saved (it is
+   * saved soon after each change anyway). Returns false and sets
+   * @p errorString if it couldn't be.
+   */
+  bool saveProject(QString* errorString);
+
+  /**
+   * Saves a copy of the open project as the new project @p name in
+   * @p parentDir (File → Save Copy of Project As); the open project stays
+   * open. With no project open, what is shown is saved as the new project,
+   * which is then the open one.
+   */
+  bool saveProjectCopy(const QString& parentDir, const QString& name,
+                       QString* errorString);
+
+  /**
+   * Puts the open project back as it was in backup @p id (File → Restore
+   * Earlier Version) and shows it.
+   */
+  bool restoreProjectBackup(const QString& id, QString* errorString);
+
+  /** Saves the project as it is and closes it: no project is open. */
+  void closeProject();
+
+  /** Returns the open project, or null if there is none. */
+  ProjectStore* projectStore() const { return m_store.get(); }
+
+  /** Returns what saves the project when it changes. */
+  ProjectAutosaver* autosaver() const { return m_autosaver; }
+
+  /** Returns what a new project starts with: the default layers. */
+  Project newProjectContent() const;
 
   /**
    * Opens @p path: a KML or KMZ file (openKml()), else a project. Returns
@@ -294,12 +354,6 @@ public:
 
   /** Returns the balloon window, or null before the first balloon. */
   BalloonWindow* balloonWindow() const { return m_balloon; }
-
-  /**
-   * Saves the layer tree and camera to @p path. Returns false and sets
-   * @p errorString on failure.
-   */
-  bool saveProject(const QString& path, QString* errorString);
 
   /**
    * Saves the globe or map as it is drawn now to @p path as a PNG image
@@ -575,8 +629,8 @@ public:
   /** Returns the What Is Here window, or null before the first click. */
   FeatureInfoWindow* featureInfoWindow() const { return m_featureInfoWindow; }
 
-  /** Returns the path of the current project, empty if never saved. */
-  const QString& projectPath() const { return m_projectPath; }
+  /** Returns the open project's file, empty if no project is open. */
+  QString projectPath() const;
 
   /** What is known about the base pack. */
   enum class BasePackState {
@@ -608,6 +662,8 @@ signals:
 protected:
   /** Re-applies all text on QEvent::LanguageChange. */
   void changeEvent(QEvent* event) override;
+  /** Saves the project before the window closes. */
+  void closeEvent(QCloseEvent* event) override;
   /** Accepts KML, KMZ and project files dragged onto the window. */
   void dragEnterEvent(QDragEnterEvent* event) override;
   /** Opens the KML, KMZ or project files dropped on the window. */
@@ -688,7 +744,7 @@ private:
   KmlView currentKmlView() const;
   bool saveKmlActive(bool as);
   void kmlNodesMoved();
-  QJsonArray kmlProjectEntries(bool* cancelled);
+  QJsonArray kmlProjectEntries();
   void openKmlProjectEntries(const QJsonArray& entries);
   QJsonArray kmlProjectLayers(const QJsonArray& entries) const;
   void syncKmlEntry(const QModelIndex& index);
@@ -825,7 +881,15 @@ private:
   void syncViewActions();
   void showProjectionSettings();
   void openProjectDialog();
-  void saveProjectDialog(bool askForPath);
+  void newProjectDialog();
+  void saveCopyDialog();
+  void restoreBackupDialog();
+  bool openStore(std::unique_ptr<ProjectStore> store, QString* errorString);
+  void applyProject(const Project& project);
+  Project currentProject();
+  bool autosave();
+  void updateProjectActions();
+  void watchForChanges();
   void saveImageDialog();
   void findBasePack();
   void pollBasePackCheck();
@@ -873,14 +937,20 @@ private:
   QAction* m_projectionSettingsAction = nullptr;
   QMenu* m_exaggerationMenu = nullptr;
   QActionGroup* m_exaggerationGroup = nullptr;
+  QAction* m_newProjectAction = nullptr;
   QAction* m_openAction = nullptr;
-  QAction* m_saveAction = nullptr;
-  QAction* m_saveAsAction = nullptr;
+  QAction* m_openDefaultAction = nullptr;
+  QAction* m_saveCopyAction = nullptr;
+  QAction* m_restoreAction = nullptr;
   QAction* m_saveImageAction = nullptr;
   /** Where the last image was saved (the next one is offered there). */
   QString m_imageDirectory;
   LayerTreeDock* m_layerDock = nullptr;
-  QString m_projectPath;
+  /** The open project; null if none could be opened. */
+  std::unique_ptr<ProjectStore> m_store;
+  ProjectAutosaver* m_autosaver = nullptr;
+  /** The open project's name (shown in the title). */
+  QString m_projectName;
   QAction* m_userGuideAction = nullptr;
   QAction* m_aboutAction = nullptr;
   QLabel* m_statusLabel = nullptr;

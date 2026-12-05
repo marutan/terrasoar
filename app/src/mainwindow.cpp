@@ -36,6 +36,7 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
+#include <QCloseEvent>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -94,12 +95,14 @@
 #include "kmlexport.h"
 #include "kmllinks.h"
 #include "layertreedock.h"
+#include "newprojectdialog.h"
 #include "newregiondialog.h"
 #include "nightpropertiesdialog.h"
 #include "offlineregionmanager.h"
 #include "offlineregionsdialog.h"
 #include "packmanager.h"
 #include "packmanagerdialog.h"
+#include "projectautosaver.h"
 #include "projectionsettingsdialog.h"
 #include "satellitelayers.h"
 #include "tilepropertiesdialog.h"
@@ -127,6 +130,7 @@
 #include "ts/orbits/sun.h"
 #include "ts/packs/basepack.h"
 #include "ts/packs/packmanifest.h"
+#include "ts/project/projectstore.h"
 #include "ts/projection/projection.h"
 #include "ts/providers/providerregistry.h"
 #include "ts/regions/countryareas.h"
@@ -339,6 +343,42 @@ QIcon overlayIcon(const QColor& colour)
   });
 }
 
+/**
+ * Adds the layers a new project starts with to @p model: Blue Marble
+ * from the base pack (if @p basePack), or the test imagery, with the
+ * shoreline, the graticule and the terrain switched off.
+ */
+void addDefaultLayers(LayerTreeModel* model, bool basePack)
+{
+  // Added bottom first; each new layer goes on top.
+  const QStringList defaultLayers =
+      !basePack ? QStringList{QStringLiteral("builtin:checkerboard"),
+                              QStringLiteral("builtin:graticule")}
+                : QStringList{QStringLiteral("builtin:bluemarble"),
+                              QStringLiteral("builtin:shoreline"),
+                              QStringLiteral("builtin:graticule")};
+  const std::vector<LayerDefinition> builtins = builtinLayerDefinitions();
+  for (const QString& id : defaultLayers) {
+    for (const LayerDefinition& definition : builtins) {
+      if (definition.id == id) {
+        model->addLayer(definition);
+      }
+    }
+  }
+  // The terrain, off: its heights load meanwhile, so ticking it shows the
+  // terrain at once.
+  if (basePack) {
+    for (const LayerDefinition& definition : builtins) {
+      if (definition.id == QLatin1String("builtin:terrain")) {
+        // At the bottom: it is drawn as the surface, under everything.
+        const QModelIndex terrain =
+            model->addLayer(definition, QModelIndex(), model->rowCount());
+        model->setData(terrain, Qt::Unchecked, Qt::CheckStateRole);
+      }
+    }
+  }
+}
+
 } // namespace
 
 MainWindow::MainWindow(QWidget* parent)
@@ -420,34 +460,7 @@ MainWindow::MainWindow(QWidget* parent)
   // imagery when the pack is not installed (a development build before
   // `make basepack`).
   findBasePack();
-  // Added bottom first; each new layer goes on top.
-  const QStringList defaultLayers =
-      m_basePackState == BasePackState::Missing
-          ? QStringList{QStringLiteral("builtin:checkerboard"),
-                        QStringLiteral("builtin:graticule")}
-          : QStringList{QStringLiteral("builtin:bluemarble"),
-                        QStringLiteral("builtin:shoreline"),
-                        QStringLiteral("builtin:graticule")};
-  const std::vector<LayerDefinition> builtins = builtinLayerDefinitions();
-  for (const QString& id : defaultLayers) {
-    for (const LayerDefinition& definition : builtins) {
-      if (definition.id == id) {
-        m_layers->addLayer(definition);
-      }
-    }
-  }
-  // The terrain, off: its heights load meanwhile, so ticking it shows the
-  // terrain at once.
-  if (m_basePackState != BasePackState::Missing) {
-    for (const LayerDefinition& definition : builtins) {
-      if (definition.id == QLatin1String("builtin:terrain")) {
-        // At the bottom: it is drawn as the surface, under everything.
-        const QModelIndex terrain =
-            m_layers->addLayer(definition, QModelIndex(), m_layers->rowCount());
-        m_layers->setData(terrain, Qt::Unchecked, Qt::CheckStateRole);
-      }
-    }
-  }
+  addDefaultLayers(m_layers, m_basePackState != BasePackState::Missing);
   // The clock layers with times follow, and its slider under the view
   // (shown when a layer that follows it is added).
   m_clock = new ProgramClock(this);
@@ -563,10 +576,18 @@ MainWindow::MainWindow(QWidget* parent)
   retranslateUi();
 
   resize(1024, 768);
+  m_autosaver = new ProjectAutosaver([this]() { return autosave(); }, this);
+  watchForChanges();
+  updateProjectActions();
 }
 
 MainWindow::~MainWindow()
 {
+  // Saved as it is, while everything is still here.
+  if (m_store) {
+    saveProject(nullptr);
+  }
+  m_store.reset();
   if (m_profileCancel) {
     m_profileCancel->store(true);
   }
@@ -958,21 +979,33 @@ void MainWindow::createActions()
   connect(m_dataPacksAction, &QAction::triggered, this,
           [this]() { showDataPacks(); });
 
+  m_newProjectAction = new QAction(this);
+  m_newProjectAction->setObjectName(QStringLiteral("newProjectAction"));
+  m_newProjectAction->setShortcut(QKeySequence::New);
+  connect(m_newProjectAction, &QAction::triggered, this,
+          &MainWindow::newProjectDialog);
   m_openAction = new QAction(this);
   m_openAction->setObjectName(QStringLiteral("openProjectAction"));
   m_openAction->setShortcut(QKeySequence::Open);
   connect(m_openAction, &QAction::triggered, this,
           &MainWindow::openProjectDialog);
-  m_saveAction = new QAction(this);
-  m_saveAction->setObjectName(QStringLiteral("saveProjectAction"));
-  m_saveAction->setShortcut(QKeySequence::Save);
-  connect(m_saveAction, &QAction::triggered, this,
-          [this]() { saveProjectDialog(false); });
-  m_saveAsAction = new QAction(this);
-  m_saveAsAction->setObjectName(QStringLiteral("saveProjectAsAction"));
-  m_saveAsAction->setShortcut(QKeySequence::SaveAs);
-  connect(m_saveAsAction, &QAction::triggered, this,
-          [this]() { saveProjectDialog(true); });
+  m_openDefaultAction = new QAction(this);
+  m_openDefaultAction->setObjectName(
+      QStringLiteral("openDefaultProjectAction"));
+  connect(m_openDefaultAction, &QAction::triggered, this, [this]() {
+    QString error;
+    if (!openDefaultProject(&error)) {
+      QMessageBox::warning(this, tr("Open Default Project"), error);
+    }
+  });
+  m_saveCopyAction = new QAction(this);
+  m_saveCopyAction->setObjectName(QStringLiteral("saveProjectCopyAction"));
+  connect(m_saveCopyAction, &QAction::triggered, this,
+          &MainWindow::saveCopyDialog);
+  m_restoreAction = new QAction(this);
+  m_restoreAction->setObjectName(QStringLiteral("restoreProjectAction"));
+  connect(m_restoreAction, &QAction::triggered, this,
+          &MainWindow::restoreBackupDialog);
 
   m_saveImageAction = new QAction(this);
   m_saveImageAction->setObjectName(QStringLiteral("saveImageAction"));
@@ -1199,9 +1232,12 @@ void MainWindow::createMenus()
 {
   m_fileMenu = menuBar()->addMenu(QString());
   m_fileMenu->setObjectName(QStringLiteral("fileMenu"));
+  m_fileMenu->addAction(m_newProjectAction);
   m_fileMenu->addAction(m_openAction);
-  m_fileMenu->addAction(m_saveAction);
-  m_fileMenu->addAction(m_saveAsAction);
+  m_fileMenu->addAction(m_openDefaultAction);
+  m_fileMenu->addAction(m_saveCopyAction);
+  m_fileMenu->addAction(m_restoreAction);
+  m_fileMenu->addSeparator();
   m_fileMenu->addAction(m_saveImageAction);
   m_fileMenu->addSeparator();
   m_fileMenu->addAction(m_offlineRegionsAction);
@@ -1335,7 +1371,7 @@ void MainWindow::createToolBar()
 
 void MainWindow::retranslateUi()
 {
-  setWindowTitle(programName());
+  setWindowTitle(m_store ? m_projectName : programName());
   m_fileMenu->setTitle(tr("&File"));
   m_mainToolBar->setWindowTitle(tr("Toolbar"));
   m_quickMapsButton->setText(tr("Quick Maps"));
@@ -1483,13 +1519,21 @@ void MainWindow::retranslateUi()
   m_dataPacksAction->setText(tr("&Data Packs…"));
   m_dataPacksAction->setStatusTip(
       tr("Install more detailed imagery and shorelines, or remove them"));
+  m_newProjectAction->setText(tr("&New Project…"));
+  m_newProjectAction->setStatusTip(
+      tr("Make a new project in a folder of its own and change to it"));
   m_openAction->setText(tr("&Open Project…"));
-  m_openAction->setStatusTip(
-      tr("Replace the layers and view with a saved project"));
-  m_saveAction->setText(tr("&Save Project"));
-  m_saveAction->setStatusTip(tr("Save the layers and view"));
-  m_saveAsAction->setText(tr("Save Project &As…"));
-  m_saveAsAction->setStatusTip(tr("Save the layers and view to a new file"));
+  m_openAction->setStatusTip(tr("Change to another project"));
+  m_openDefaultAction->setText(tr("Open &Default Project"));
+  m_openDefaultAction->setStatusTip(
+      tr("Change to the default project, which the program starts with"));
+  m_saveCopyAction->setText(tr("Save &Copy of Project As…"));
+  m_saveCopyAction->setStatusTip(
+      tr("Save a copy of this project, with its data, as a new project"));
+  m_restoreAction->setText(tr("&Restore Earlier Version…"));
+  m_restoreAction->setStatusTip(
+      tr("Put this project back as it was earlier: it is saved as it "
+         "changes, and earlier versions are kept"));
   m_saveImageAction->setText(tr("Save &Image…"));
   m_saveImageAction->setStatusTip(
       tr("Save the globe or map as it is shown now to a PNG image"));
@@ -3556,12 +3600,66 @@ NewRegionDialog* MainWindow::newOfflineRegion()
   return m_newRegionDialog;
 }
 
+QString MainWindow::projectPath() const
+{
+  return m_store ? m_store->projectFile() : QString();
+}
+
+Project MainWindow::newProjectContent() const
+{
+  LayerTreeModel model;
+  addDefaultLayers(&model, m_basePackState != BasePackState::Missing);
+  Project project;
+  project.camera = GlobeView::homePose();
+  project.layers = model.toJson();
+  return project;
+}
+
 bool MainWindow::openProject(const QString& path, QString* errorString)
 {
-  const std::optional<Project> project = loadProject(path, errorString);
+  const QFileInfo info(path);
+  if (m_store && info.exists() &&
+      QFileInfo(m_store->projectFile()).canonicalFilePath() ==
+          info.canonicalFilePath()) {
+    return true;
+  }
+  std::unique_ptr<ProjectStore> store = std::make_unique<ProjectStore>();
+  if (!store->open(path, errorString)) {
+    return false;
+  }
+  return openStore(std::move(store), errorString);
+}
+
+bool MainWindow::openStore(std::unique_ptr<ProjectStore> store,
+                           QString* errorString)
+{
+  const std::optional<Project> project = store->load(errorString);
   if (!project) {
     return false;
   }
+  // Checked before anything changes: a damaged tree leaves the project
+  // open as it was.
+  LayerTreeModel check;
+  if (!check.fromJson(project->layers, errorString)) {
+    return false;
+  }
+  // The project before: saved as it is, then closed.
+  if (m_store) {
+    saveProject(nullptr);
+  }
+  m_store = std::move(store);
+  applyProject(*project);
+  openSettings()->setValue(QStringLiteral("projects/last"),
+                           m_store->projectFile());
+  updateProjectActions();
+  return true;
+}
+
+void MainWindow::applyProject(const Project& project)
+{
+  // Showing a project isn't a change to it.
+  m_autosaver->setSuspended(true);
+  m_projectName = project.name;
   // The KML of the project before is gone with its entries.
   m_kmlEdits.clear();
   m_kmlRoots.clear();
@@ -3570,40 +3668,178 @@ bool MainWindow::openProject(const QString& path, QString* errorString)
   m_kmlRadio.clear();
   m_kmlSelection.reset();
   showKmlHandles();
-  if (!m_layers->fromJson(project->layers, errorString)) {
-    return false;
+  QString error;
+  if (!m_layers->fromJson(project.layers, &error)) {
+    statusBar()->showMessage(error, 10000);
   }
-  openKmlProjectEntries(project->kml);
+  openKmlProjectEntries(project.kml);
   if (m_globeView) {
     // An unknown projection (a newer program's) keeps the current one.
     m_globeView->setMapProjection(
-        projectionWith(project->projection, project->projectionParameters));
-    m_globeView->setViewMode(project->mapView ? ViewMode::Map : ViewMode::Globe,
+        projectionWith(project.projection, project.projectionParameters));
+    m_globeView->setViewMode(project.mapView ? ViewMode::Map : ViewMode::Globe,
                              false);
-    m_globeView->setPose(project->camera);
+    m_globeView->setPose(project.camera);
   }
-  if (project->clock && project->clock->realTime) {
+  if (project.clock && project.clock->realTime) {
     m_clock->setRealTime();
   } else {
-    if (project->time.isValid()) {
-      m_clock->setTime(project->time);
+    if (project.time.isValid()) {
+      m_clock->setTime(project.time);
     }
-    if (project->clock) {
-      m_clock->setRate(project->clock->rate);
-      if (project->clock->running) {
+    if (project.clock) {
+      m_clock->setRate(project.clock->rate);
+      if (project.clock->running) {
         m_clock->play();
+      } else {
+        m_clock->pause();
       }
     }
   }
-  m_projectPath = path;
+  m_autosaver->discard();
+  m_autosaver->setSuspended(false);
+}
+
+bool MainWindow::openStartupProject(QString* message)
+{
+  message->clear();
+  const QString last =
+      openSettings()->value(QStringLiteral("projects/last")).toString();
+  if (!last.isEmpty()) {
+    QString error;
+    if (openProject(last, &error)) {
+      return true;
+    }
+    *message = tr("The project you used last couldn't be opened, so the "
+                  "default project is open instead. %1")
+                   .arg(error);
+  }
+  QString error;
+  if (openDefaultProject(&error)) {
+    return true;
+  }
+  *message = tr("No project could be opened, so changes won't be saved. %1")
+                 .arg(error);
+  return false;
+}
+
+bool MainWindow::openDefaultProject(QString* errorString)
+{
+  const QString file = ProjectStore::defaultProjectFile();
+  if (!QFileInfo::exists(file)) {
+    const QString folder = QFileInfo(file).absolutePath();
+    if (!ProjectStore::create(QFileInfo(folder).absolutePath(),
+                              QStringLiteral("default"), newProjectContent(),
+                              errorString)) {
+      return false;
+    }
+  }
+  return openProject(file, errorString);
+}
+
+bool MainWindow::newProject(const QString& parentDir, const QString& name,
+                            QString* errorString)
+{
+  const std::optional<QString> file =
+      ProjectStore::create(parentDir, name, newProjectContent(), errorString);
+  return file && openProject(*file, errorString);
+}
+
+bool MainWindow::saveProject(QString* errorString)
+{
+  if (!m_store) {
+    if (errorString != nullptr) {
+      *errorString = tr("No project is open.");
+    }
+    return false;
+  }
+  m_autosaver->discard();
+  if (!m_store->save(currentProject(), errorString)) {
+    return false;
+  }
+  QString error;
+  m_store->backup(QDateTime::currentDateTimeUtc(), false, &error);
   return true;
 }
 
-bool MainWindow::saveProject(const QString& path, QString* errorString)
+bool MainWindow::autosave()
+{
+  QString error;
+  if (!saveProject(&error)) {
+    if (m_store) {
+      statusBar()->showMessage(
+          tr("The project couldn't be saved: %1").arg(error), 10000);
+    }
+    return false;
+  }
+  return true;
+}
+
+bool MainWindow::saveProjectCopy(const QString& parentDir, const QString& name,
+                                 QString* errorString)
+{
+  if (!m_store) {
+    // No project is open (none could be): the copy becomes the open one.
+    const std::optional<QString> file =
+        ProjectStore::create(parentDir, name, currentProject(), errorString);
+    if (!file) {
+      return false;
+    }
+    std::unique_ptr<ProjectStore> store = std::make_unique<ProjectStore>();
+    if (!store->open(*file, errorString)) {
+      return false;
+    }
+    m_store = std::move(store);
+    m_projectName = name;
+    openSettings()->setValue(QStringLiteral("projects/last"), *file);
+    updateProjectActions();
+    return true;
+  }
+  if (!saveProject(errorString)) {
+    return false;
+  }
+  return ProjectStore::copyProject(m_store->projectDir(), parentDir, name,
+                                   currentProject(), errorString)
+      .has_value();
+}
+
+bool MainWindow::restoreProjectBackup(const QString& id, QString* errorString)
+{
+  if (!m_store) {
+    if (errorString != nullptr) {
+      *errorString = tr("No project is open.");
+    }
+    return false;
+  }
+  // What is there now is saved first, and kept as a backup by the restore.
+  if (!saveProject(errorString) || !m_store->restoreBackup(id, errorString)) {
+    return false;
+  }
+  const std::optional<Project> project = m_store->load(errorString);
+  if (!project) {
+    return false;
+  }
+  applyProject(*project);
+  updateProjectActions();
+  return true;
+}
+
+void MainWindow::closeProject()
+{
+  if (m_store) {
+    saveProject(nullptr);
+    m_store.reset();
+  }
+  m_projectName.clear();
+  updateProjectActions();
+}
+
+Project MainWindow::currentProject()
 {
   // A document being edited is saved as switched in the tree.
   applyKmlVisibility();
   Project project;
+  project.name = m_projectName;
   project.camera = m_globeView ? m_globeView->controller().camera().pose()
                                : GlobeView::homePose();
   if (m_globeView) {
@@ -3617,26 +3853,85 @@ bool MainWindow::saveProject(const QString& path, QString* errorString)
       ClockState{m_clock->isRealTime(), m_clock->isRunning(), m_clock->rate()};
   // KML documents: their files (or text); their entries are made again
   // from them when the project opens.
-  bool cancelled = false;
-  project.kml = kmlProjectEntries(&cancelled);
-  if (cancelled) {
-    if (errorString != nullptr) {
-      *errorString = tr("The project wasn't saved.");
-    }
-    return false;
-  }
+  project.kml = kmlProjectEntries();
   project.layers = kmlProjectLayers(project.kml);
-  if (!ts::saveProject(path, project, errorString)) {
-    return false;
+  return project;
+}
+
+void MainWindow::watchForChanges()
+{
+  // Layers added, removed, moved or changed. Their status (loading, an
+  // error) isn't part of the project.
+  connect(m_layers, &QAbstractItemModel::dataChanged, this,
+          [this](const QModelIndex&, const QModelIndex&,
+                 const QVector<int32_t>& roles) {
+            const bool statusOnly =
+                !roles.isEmpty() &&
+                std::all_of(roles.begin(), roles.end(), [](int32_t role) {
+                  return role == Qt::DecorationRole ||
+                         role == Qt::ToolTipRole ||
+                         role == LayerTreeModel::StatusRole ||
+                         role == LayerTreeModel::StatusMessageRole;
+                });
+            if (!statusOnly) {
+              m_autosaver->dataChanged();
+            }
+          });
+  const std::function<void()> dataChanged = [this]() {
+    m_autosaver->dataChanged();
+  };
+  connect(m_layers, &QAbstractItemModel::rowsInserted, this, dataChanged);
+  connect(m_layers, &QAbstractItemModel::rowsRemoved, this, dataChanged);
+  connect(m_layers, &QAbstractItemModel::rowsMoved, this, dataChanged);
+  connect(m_layers, &QAbstractItemModel::modelReset, this, dataChanged);
+  // The view and the clock.
+  const std::function<void()> viewChanged = [this]() {
+    m_autosaver->viewChanged();
+  };
+  if (m_globeView) {
+    connect(m_globeView, &GlobeView::cameraChanged, this, viewChanged);
+    connect(m_globeView, &GlobeView::viewModeChanged, this, viewChanged);
+    connect(m_globeView, &GlobeView::mapProjectionChanged, this, viewChanged);
   }
-  m_projectPath = path;
-  return true;
+  connect(m_clock, &ProgramClock::runningChanged, this, viewChanged);
+  // A running clock moves all the time; only a time set by hand is a change.
+  connect(m_clock, &ProgramClock::timeChanged, this, [this]() {
+    if (!m_clock->isRunning()) {
+      m_autosaver->viewChanged();
+    }
+  });
+}
+
+void MainWindow::updateProjectActions()
+{
+  const QString defaultFile =
+      QFileInfo(ProjectStore::defaultProjectFile()).absoluteFilePath();
+  const bool inDefault =
+      m_store &&
+      QFileInfo(m_store->projectFile()).absoluteFilePath() == defaultFile;
+  if (m_openDefaultAction != nullptr) {
+    m_openDefaultAction->setEnabled(!inDefault);
+    m_restoreAction->setEnabled(m_store != nullptr);
+  }
+  setWindowTitle(m_store ? m_projectName : programName());
+}
+
+void MainWindow::closeEvent(QCloseEvent* event)
+{
+  // Saved as it is: the camera, say, may have moved since the last save.
+  if (m_store) {
+    saveProject(nullptr);
+  }
+  QMainWindow::closeEvent(event);
 }
 
 void MainWindow::openProjectDialog()
 {
+  const QString start = m_store
+                            ? QFileInfo(m_store->projectDir()).absolutePath()
+                            : ProjectStore::projectsDir();
   const QString path = QFileDialog::getOpenFileName(
-      this, tr("Open Project"), m_projectPath,
+      this, tr("Open Project"), start,
       tr("Terra Soar projects (*.terrasoar);;All files (*)"));
   if (path.isEmpty()) {
     return;
@@ -3647,23 +3942,74 @@ void MainWindow::openProjectDialog()
   }
 }
 
-void MainWindow::saveProjectDialog(bool askForPath)
+void MainWindow::newProjectDialog()
 {
-  QString path = m_projectPath;
-  if (askForPath || path.isEmpty()) {
-    path =
-        QFileDialog::getSaveFileName(this, tr("Save Project"), m_projectPath,
-                                     tr("Terra Soar projects (*.terrasoar)"));
-    if (path.isEmpty()) {
-      return;
-    }
-    if (!path.endsWith(QLatin1String(".terrasoar"))) {
-      path += QStringLiteral(".terrasoar");
-    }
+  NewProjectDialog dialog(tr("New Project"), tr("Untitled"),
+                          ProjectStore::projectsDir(), this);
+  if (dialog.exec() != QDialog::Accepted) {
+    return;
   }
   QString error;
-  if (!saveProject(path, &error)) {
-    QMessageBox::warning(this, tr("Save Project"), error);
+  if (!newProject(dialog.location(), dialog.name(), &error)) {
+    QMessageBox::warning(this, tr("New Project"), error);
+  }
+}
+
+void MainWindow::saveCopyDialog()
+{
+  NewProjectDialog dialog(
+      tr("Save Copy of Project As"),
+      m_store ? tr("%1 copy").arg(m_projectName) : tr("Untitled"),
+      m_store ? QFileInfo(m_store->projectDir()).absolutePath()
+              : ProjectStore::projectsDir(),
+      this);
+  if (dialog.exec() != QDialog::Accepted) {
+    return;
+  }
+  QString error;
+  if (!saveProjectCopy(dialog.location(), dialog.name(), &error)) {
+    QMessageBox::warning(this, tr("Save Copy of Project As"), error);
+    return;
+  }
+  statusBar()->showMessage(
+      tr("A copy of the project was saved as %1.").arg(dialog.name()), 10000);
+}
+
+void MainWindow::restoreBackupDialog()
+{
+  if (!m_store) {
+    return;
+  }
+  // The present first, then the backups newest first.
+  saveProject(nullptr);
+  const std::vector<ProjectBackup> backups = m_store->backups();
+  if (backups.empty()) {
+    QMessageBox::information(
+        this, tr("Restore Earlier Version"),
+        tr("There are no earlier versions of this project yet. One is kept "
+           "every ten minutes while the project changes."));
+    return;
+  }
+  QStringList times;
+  for (const ProjectBackup& backup : backups) {
+    times.append(
+        QLocale().toString(backup.timeUtc.toLocalTime(), QLocale::LongFormat));
+  }
+  bool ok = false;
+  const QString chosen = QInputDialog::getItem(
+      this, tr("Restore Earlier Version"),
+      tr("Put the project back as it was at:"), times, 0, false, &ok);
+  if (!ok) {
+    return;
+  }
+  const qsizetype index = times.indexOf(chosen);
+  if (index < 0) {
+    return;
+  }
+  QString error;
+  if (!restoreProjectBackup(backups[static_cast<std::size_t>(index)].id,
+                            &error)) {
+    QMessageBox::warning(this, tr("Restore Earlier Version"), error);
   }
 }
 

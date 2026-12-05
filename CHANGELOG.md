@@ -11,6 +11,14 @@ All notable changes to Terra Soar. The format follows
 
 - Projects are now folders that hold their own data (format version 3).
   Projects saved by Terra Soar 0.0.9 and earlier can no longer be opened.
+- Terra Soar always works in a project and saves it as you go: there is
+  no Save any more. It starts in the project used last, or in the
+  **default** project (in `TerraSoar` in your documents), made the first
+  time.
+- The File menu has **New Project…**, **Open Project…**, **Open Default
+  Project**, **Save Copy of Project As…** and **Restore Earlier
+  Version…** (a version is kept every ten minutes while a project
+  changes). A project can be open in one window at a time.
 
 ## [0.0.9] – 2026-12-04
 

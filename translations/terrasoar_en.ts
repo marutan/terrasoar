@@ -54,12 +54,12 @@
 </translation>
         </message>
         <message>
-            <source>Project, KML or KMZ file to open.</source>
-            <translation>Project, KML or KMZ file to open.</translation>
-        </message>
-        <message>
             <source>[file…]</source>
             <translation>[file…]</translation>
+        </message>
+        <message>
+            <source>Project to open, or KML or KMZ file to add to it.</source>
+            <translation>Project to open, or KML or KMZ file to add to it.</translation>
         </message>
     </context>
     <context>
@@ -2961,40 +2961,12 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <translation>&amp;Open Project…</translation>
         </message>
         <message>
-            <source>Replace the layers and view with a saved project</source>
-            <translation>Replace the layers and view with a saved project</translation>
-        </message>
-        <message>
-            <source>&amp;Save Project</source>
-            <translation>&amp;Save Project</translation>
-        </message>
-        <message>
-            <source>Save the layers and view</source>
-            <translation>Save the layers and view</translation>
-        </message>
-        <message>
-            <source>Save Project &amp;As…</source>
-            <translation>Save Project &amp;As…</translation>
-        </message>
-        <message>
-            <source>Save the layers and view to a new file</source>
-            <translation>Save the layers and view to a new file</translation>
-        </message>
-        <message>
             <source>Open Project</source>
             <translation>Open Project</translation>
         </message>
         <message>
             <source>Terra Soar projects (*.terrasoar);;All files (*)</source>
             <translation>Terra Soar projects (*.terrasoar);;All files (*)</translation>
-        </message>
-        <message>
-            <source>Save Project</source>
-            <translation>Save Project</translation>
-        </message>
-        <message>
-            <source>Terra Soar projects (*.terrasoar)</source>
-            <translation>Terra Soar projects (*.terrasoar)</translation>
         </message>
         <message>
             <source>The base pack is not installed; showing test imagery.</source>
@@ -3308,10 +3280,6 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <translation>Edit This Document</translation>
         </message>
         <message>
-            <source>The project wasn't saved.</source>
-            <translation>The project wasn't saved.</translation>
-        </message>
-        <message>
             <source>Select a KML entry to edit its file.</source>
             <translation>Select a KML entry to edit its file.</translation>
         </message>
@@ -3518,10 +3486,6 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>Move</source>
             <translation>Move</translation>
-        </message>
-        <message>
-            <source>Save the changes to %1 before saving the project? If not, the project keeps them, and the file stays as it was.</source>
-            <translation>Save the changes to %1 before saving the project? If not, the project keeps them, and the file stays as it was.</translation>
         </message>
         <message>
             <source>Rename</source>
@@ -3842,6 +3806,90 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <source>Saved the image to %1</source>
             <translation>Saved the image to %1</translation>
         </message>
+        <message>
+            <source>Open Default Project</source>
+            <translation>Open Default Project</translation>
+        </message>
+        <message>
+            <source>&amp;New Project…</source>
+            <translation>&amp;New Project…</translation>
+        </message>
+        <message>
+            <source>Make a new project in a folder of its own and change to it</source>
+            <translation>Make a new project in a folder of its own and change to it</translation>
+        </message>
+        <message>
+            <source>Change to another project</source>
+            <translation>Change to another project</translation>
+        </message>
+        <message>
+            <source>Open &amp;Default Project</source>
+            <translation>Open &amp;Default Project</translation>
+        </message>
+        <message>
+            <source>Change to the default project, which the program starts with</source>
+            <translation>Change to the default project, which the program starts with</translation>
+        </message>
+        <message>
+            <source>Save &amp;Copy of Project As…</source>
+            <translation>Save &amp;Copy of Project As…</translation>
+        </message>
+        <message>
+            <source>Save a copy of this project, with its data, as a new project</source>
+            <translation>Save a copy of this project, with its data, as a new project</translation>
+        </message>
+        <message>
+            <source>&amp;Restore Earlier Version…</source>
+            <translation>&amp;Restore Earlier Version…</translation>
+        </message>
+        <message>
+            <source>Put this project back as it was earlier: it is saved as it changes, and earlier versions are kept</source>
+            <translation>Put this project back as it was earlier: it is saved as it changes, and earlier versions are kept</translation>
+        </message>
+        <message>
+            <source>The project you used last couldn't be opened, so the default project is open instead. %1</source>
+            <translation>The project you used last couldn't be opened, so the default project is open instead. %1</translation>
+        </message>
+        <message>
+            <source>No project could be opened, so changes won't be saved. %1</source>
+            <translation>No project could be opened, so changes won't be saved. %1</translation>
+        </message>
+        <message>
+            <source>No project is open.</source>
+            <translation>No project is open.</translation>
+        </message>
+        <message>
+            <source>The project couldn't be saved: %1</source>
+            <translation>The project couldn't be saved: %1</translation>
+        </message>
+        <message>
+            <source>New Project</source>
+            <translation>New Project</translation>
+        </message>
+        <message>
+            <source>Save Copy of Project As</source>
+            <translation>Save Copy of Project As</translation>
+        </message>
+        <message>
+            <source>%1 copy</source>
+            <translation>%1 copy</translation>
+        </message>
+        <message>
+            <source>A copy of the project was saved as %1.</source>
+            <translation>A copy of the project was saved as %1.</translation>
+        </message>
+        <message>
+            <source>Restore Earlier Version</source>
+            <translation>Restore Earlier Version</translation>
+        </message>
+        <message>
+            <source>There are no earlier versions of this project yet. One is kept every ten minutes while the project changes.</source>
+            <translation>There are no earlier versions of this project yet. One is kept every ten minutes while the project changes.</translation>
+        </message>
+        <message>
+            <source>Put the project back as it was at:</source>
+            <translation>Put the project back as it was at:</translation>
+        </message>
     </context>
     <context>
         <name>ts::NavigationOverlay</name>
@@ -3976,6 +4024,45 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>Sink straight down, looking the same way; hold to keep sinking (C)</source>
             <translation>Sink straight down, looking the same way; hold to keep sinking (C)</translation>
+        </message>
+    </context>
+    <context>
+        <name>ts::NewProjectDialog</name>
+        <message>
+            <source>&amp;Name:</source>
+            <translation>&amp;Name:</translation>
+        </message>
+        <message>
+            <source>&amp;Location:</source>
+            <translation>&amp;Location:</translation>
+        </message>
+        <message>
+            <source>&amp;Browse…</source>
+            <translation>&amp;Browse…</translation>
+        </message>
+        <message>
+            <source>Type a name for the project.</source>
+            <translation>Type a name for the project.</translation>
+        </message>
+        <message>
+            <source>Choose the folder the project goes in.</source>
+            <translation>Choose the folder the project goes in.</translation>
+        </message>
+        <message>
+            <source>That folder is inside another project. Projects can't be inside each other.</source>
+            <translation>That folder is inside another project. Projects can't be inside each other.</translation>
+        </message>
+        <message>
+            <source>%1 already exists and isn't empty.</source>
+            <translation>%1 already exists and isn't empty.</translation>
+        </message>
+        <message>
+            <source>The project will be the folder %1.</source>
+            <translation>The project will be the folder %1.</translation>
+        </message>
+        <message>
+            <source>Where the Project Goes</source>
+            <translation>Where the Project Goes</translation>
         </message>
     </context>
     <context>

@@ -34,6 +34,7 @@ HEADERS += \
     $$PWD/src/iconcache.h \
     $$PWD/src/kmlexport.h \
     $$PWD/src/kmllinks.h \
+    $$PWD/src/projectautosaver.h \
     $$PWD/src/themecolours.h \
     $$PWD/src/drawnicons.h \
     $$PWD/src/kmlpropertiesdialog.h \
@@ -60,6 +61,7 @@ HEADERS += \
     $$PWD/src/layertreedock.h \
     $$PWD/src/mainwindow.h \
     $$PWD/src/navigationoverlay.h \
+    $$PWD/src/newprojectdialog.h \
     $$PWD/src/newregiondialog.h \
     $$PWD/src/nightpropertiesdialog.h \
     $$PWD/src/offlineregionmanager.h \
@@ -88,6 +90,7 @@ SOURCES += \
     $$PWD/src/iconcache.cpp \
     $$PWD/src/kmlexport.cpp \
     $$PWD/src/kmllinks.cpp \
+    $$PWD/src/projectautosaver.cpp \
     $$PWD/src/themecolours.cpp \
     $$PWD/src/drawnicons.cpp \
     $$PWD/src/kmlpropertiesdialog.cpp \
@@ -120,6 +123,7 @@ SOURCES += \
     $$PWD/src/mainwindowquickmaps.cpp \
     $$PWD/src/mainwindowships.cpp \
     $$PWD/src/navigationoverlay.cpp \
+    $$PWD/src/newprojectdialog.cpp \
     $$PWD/src/newregiondialog.cpp \
     $$PWD/src/nightpropertiesdialog.cpp \
     $$PWD/src/offlineregionmanager.cpp \
