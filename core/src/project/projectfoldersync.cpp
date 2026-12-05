@@ -20,6 +20,7 @@
 
 #include "ts/project/projectfoldersync.h"
 
+#include <algorithm>
 #include <cstdint>
 
 #include <QCoreApplication>
@@ -94,6 +95,74 @@ ProjectFolderSync::ProjectFolderSync(LayerTreeModel* model, QObject* parent)
   connect(m_model, &LayerTreeModel::renamed, this, &ProjectFolderSync::renamed);
   connect(m_model, &QAbstractItemModel::rowsMoved, this,
           &ProjectFolderSync::rowsMoved);
+  connect(m_model, &QAbstractItemModel::rowsAboutToBeRemoved, this,
+          &ProjectFolderSync::rowsAboutToBeRemoved);
+  connect(m_model, &QAbstractItemModel::rowsRemoved, this,
+          &ProjectFolderSync::rowsRemoved);
+}
+
+void ProjectFolderSync::rowsAboutToBeRemoved(const QModelIndex& parent,
+                                             int32_t first, int32_t last)
+{
+  if (!m_followRemovals || m_undoing || m_store == nullptr ||
+      !m_store->isOpen()) {
+    return;
+  }
+  for (int32_t row = first; row <= last; ++row) {
+    collectData(m_model->index(row, 0, parent));
+  }
+}
+
+void ProjectFolderSync::collectData(const QModelIndex& index)
+{
+  if (m_model->kmlKind(index) == LayerTreeModel::KmlKind::Feature) {
+    return;
+  }
+  const QString dir = m_model->data(index, LayerTreeModel::DirRole).toString();
+  if (!dir.isEmpty()) {
+    m_toTrash.append(dir);
+  }
+  const QString file = ownFile(*m_model, index);
+  if (!file.isEmpty()) {
+    m_toTrash.append(file);
+    for (const QString& other :
+         ProjectStore::datasetFiles(m_store->absolutePath(file))) {
+      const QString relative = m_store->relativePath(other);
+      if (!relative.isEmpty() && relative != file) {
+        m_toTrash.append(relative);
+      }
+    }
+  }
+  for (int32_t row = 0; row < m_model->rowCount(index); ++row) {
+    collectData(m_model->index(row, 0, index));
+  }
+}
+
+void ProjectFolderSync::rowsRemoved()
+{
+  if (m_toTrash.isEmpty()) {
+    return;
+  }
+  QStringList paths = m_toTrash;
+  m_toTrash.clear();
+  // A folder's own first; what is inside it goes with it.
+  paths.sort();
+  QStringList trashed;
+  for (const QString& path : paths) {
+    const bool inside =
+        std::any_of(trashed.begin(), trashed.end(), [&path](const QString& t) {
+          return path == t || path.startsWith(t + QLatin1Char('/'));
+        });
+    if (inside || !QFileInfo::exists(m_store->absolutePath(path))) {
+      continue;
+    }
+    QString error;
+    if (m_store->trash(path, &error)) {
+      trashed.append(path);
+    } else {
+      qWarning("Project: %s", qUtf8Printable(error));
+    }
+  }
 }
 
 ProjectFolderSync::~ProjectFolderSync() = default;
@@ -145,6 +214,7 @@ void ProjectFolderSync::renamed(const QModelIndex& index,
     return;
   }
   QString error;
+  emit aboutToMove();
   const std::optional<QString> to = m_store->move(
       dir, parentOf(dir), m_model->data(index).toString(), &error);
   if (!to) {
@@ -184,6 +254,7 @@ void ProjectFolderSync::rowsMoved(const QModelIndex& sourceParent,
       continue;
     }
     QString error;
+    emit aboutToMove();
     const std::optional<QString> toParent = folderDir(destination, &error);
     if (toParent && moveData(index, *toParent, &error)) {
       anyMoved = true;

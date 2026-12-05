@@ -60,6 +60,8 @@
 #include "ts/kml/kmlreader.h"
 #include "ts/kml/kmlwriter.h"
 #include "ts/layers/layertreemodel.h"
+#include "ts/project/projectfoldersync.h"
+#include "ts/project/projectstore.h"
 #include "ts/providers/providerregistry.h"
 
 namespace ts
@@ -210,16 +212,6 @@ void MainWindow::createKmlEditing()
   m_newKmlAction = newAction(this, "newKmlAction");
   connect(m_newKmlAction, &QAction::triggered, this,
           [this]() { newKmlDocument(); });
-  m_editKmlAction = newAction(this, "editKmlAction");
-  connect(m_editKmlAction, &QAction::triggered, this, [this]() {
-    const QString id =
-        m_layers->data(m_layerDock->currentIndex(), LayerTreeModel::NodeIdRole)
-            .toString();
-    if (editKmlDocument(id).isEmpty()) {
-      statusBar()->showMessage(tr("Select a KML entry to edit its file."),
-                               10000);
-    }
-  });
   const std::vector<std::pair<QAction**, std::pair<const char*, int32_t>>>
       drawing{{&m_addPlacemarkAction, {"addPlacemarkAction", DrawingPlacemark}},
               {&m_addPathAction, {"addPathAction", DrawingPath}},
@@ -261,18 +253,14 @@ void MainWindow::createKmlEditing()
   m_kmlRedoAction = newAction(this, "kmlRedoAction");
   m_kmlRedoAction->setShortcut(QKeySequence::Redo);
   connect(m_kmlRedoAction, &QAction::triggered, this, [this]() { redoKml(); });
-  m_kmlSaveAction = newAction(this, "kmlSaveAction");
-  connect(m_kmlSaveAction, &QAction::triggered, this,
-          [this]() { saveKmlActive(false); });
-  m_kmlSaveAsAction = newAction(this, "kmlSaveAsAction");
-  connect(m_kmlSaveAsAction, &QAction::triggered, this,
-          [this]() { saveKmlActive(true); });
+  m_kmlExportAction = newAction(this, "kmlExportAction");
+  connect(m_kmlExportAction, &QAction::triggered, this,
+          [this]() { exportKmlActive(); });
 
   m_kmlMenu = new QMenu(this);
   m_kmlMenu->setObjectName(QStringLiteral("kmlMenu"));
   menuBar()->insertMenu(m_helpMenu->menuAction(), m_kmlMenu);
   m_kmlMenu->addAction(m_newKmlAction);
-  m_kmlMenu->addAction(m_editKmlAction);
   m_kmlMenu->addSeparator();
   m_kmlMenu->addAction(m_addPlacemarkAction);
   m_kmlMenu->addAction(m_addPathAction);
@@ -290,8 +278,7 @@ void MainWindow::createKmlEditing()
   m_kmlMenu->addAction(m_kmlUndoAction);
   m_kmlMenu->addAction(m_kmlRedoAction);
   m_kmlMenu->addSeparator();
-  m_kmlMenu->addAction(m_kmlSaveAction);
-  m_kmlMenu->addAction(m_kmlSaveAsAction);
+  m_kmlMenu->addAction(m_kmlExportAction);
   connect(m_kmlMenu, &QMenu::aboutToShow, this, &MainWindow::updateKmlActions);
   // Choosing an element's entry in the layer tree selects the element.
   connect(m_layerDock->view()->selectionModel(),
@@ -328,9 +315,6 @@ void MainWindow::retranslateKmlEditing()
   m_newKmlAction->setText(tr("&New KML Document"));
   m_newKmlAction->setStatusTip(
       tr("Start a KML document of your own to draw places, paths and areas"));
-  m_editKmlAction->setText(tr("&Edit This Document"));
-  m_editKmlAction->setStatusTip(
-      tr("Make the KML document of the selected entry editable"));
   m_addPlacemarkAction->setText(tr("Add &Placemark"));
   m_addPlacemarkAction->setStatusTip(tr("Click where the placemark goes"));
   m_addPathAction->setText(tr("Add Pa&th"));
@@ -351,8 +335,9 @@ void MainWindow::retranslateKmlEditing()
   m_kmlCopyAction->setText(tr("&Copy"));
   m_kmlPasteAction->setText(tr("Pa&ste"));
   m_kmlDeleteAction->setText(tr("&Delete"));
-  m_kmlSaveAction->setText(tr("Sa&ve KML Document"));
-  m_kmlSaveAsAction->setText(tr("Save KML Document &As…"));
+  m_kmlExportAction->setText(tr("&Export KML or KMZ…"));
+  m_kmlExportAction->setStatusTip(
+      tr("Write the KML document as a file of its own, for other programs"));
   updateKmlActions();
 }
 
@@ -361,15 +346,14 @@ void MainWindow::updateKmlActions()
   const QString key = activeKmlDocument();
   const KmlEditDocument* document = kmlEditDocument(key);
   const bool editing = document != nullptr;
-  for (QAction* action :
-       {m_addPlacemarkAction, m_addPathAction, m_addPolygonAction,
-        m_addOverlayAction, m_addFolderAction, m_kmlSaveAction,
-        m_kmlSaveAsAction}) {
-    action->setEnabled(editing && m_globeView != nullptr);
+  // Drawing goes into the selected document, made editable, else the one
+  // edited last, else a new one: always possible with a view.
+  for (QAction* action : {m_addPlacemarkAction, m_addPathAction,
+                          m_addPolygonAction, m_addOverlayAction}) {
+    action->setEnabled(m_globeView != nullptr);
   }
-  m_addFolderAction->setEnabled(editing);
-  m_kmlSaveAction->setEnabled(editing);
-  m_kmlSaveAsAction->setEnabled(editing);
+  m_addFolderAction->setEnabled(true);
+  m_kmlExportAction->setEnabled(editing || selectedKmlRoot().isValid());
   const bool selected = m_kmlSelection.has_value();
   const KmlFeature* feature =
       selected
@@ -383,7 +367,7 @@ void MainWindow::updateKmlActions()
                           m_kmlCopyAction, m_kmlDeleteAction}) {
     action->setEnabled(selected);
   }
-  m_kmlPasteAction->setEnabled(editing && m_kmlClipboard.has_value());
+  m_kmlPasteAction->setEnabled(m_kmlClipboard.has_value());
   m_kmlUndoAction->setEnabled(editing && document->canUndo());
   m_kmlRedoAction->setEnabled(editing && document->canRedo());
   m_kmlUndoAction->setText(editing && document->canUndo()
@@ -468,15 +452,47 @@ QString MainWindow::newKmlDocument()
   document.root.kind = KmlFeature::Kind::Document;
   document.root.name = tr("Untitled");
   document.root.open = true;
-  const QString key = QStringLiteral("kmledit:") +
-                      QUuid::createUuid().toString(QUuid::WithoutBraces);
-  m_kmlEdits[key] = std::make_unique<KmlEditDocument>(document, key, QString());
-  const std::shared_ptr<const KmlDocument> shared = m_kmlEdits[key]->shared();
   QModelIndex parent;
   int32_t row = 0;
   m_layers->insertionPoint(m_layerDock->currentIndex(), &parent, &row);
+  const QPersistentModelIndex into(parent);
+  // In a project: a folder of its own, the document written there at once.
+  QString file;
+  QString dir;
+  if (m_store) {
+    QString error;
+    const std::optional<QString> parentDir =
+        m_folderSync->folderDir(into, &error);
+    const std::optional<QString> made =
+        parentDir ? m_store->makeFolder(*parentDir, document.root.name, &error)
+                  : std::nullopt;
+    if (made) {
+      const QString target = m_store->absolutePath(*made);
+      document.base = target;
+      if (writeKmlFolder(document, target, &error)) {
+        dir = *made;
+        file = QDir(target).filePath(QStringLiteral("doc.kml"));
+      } else {
+        QDir(target).removeRecursively();
+      }
+    }
+    if (dir.isEmpty()) {
+      statusBar()->showMessage(
+          tr("The new KML document couldn't be put in the project: %1")
+              .arg(error),
+          10000);
+      document.base.clear();
+    }
+  }
+  const QString key = QStringLiteral("kmledit:") +
+                      QUuid::createUuid().toString(QUuid::WithoutBraces);
+  m_kmlEdits[key] = std::make_unique<KmlEditDocument>(document, key, file);
+  const std::shared_ptr<const KmlDocument> shared = m_kmlEdits[key]->shared();
   const QModelIndex root =
-      addKmlFeature(*shared, shared->root, QString(), parent, row);
+      addKmlFeature(*shared, shared->root, QString(), into, row);
+  if (!dir.isEmpty()) {
+    m_layers->setData(root, dir, LayerTreeModel::DirRole);
+  }
   m_kmlRoots[m_layers->data(root, LayerTreeModel::NodeIdRole).toString()] = key;
   m_kmlActive = key;
   m_layerDock->setCurrentIndex(root);
@@ -484,7 +500,7 @@ QString MainWindow::newKmlDocument()
   return key;
 }
 
-QString MainWindow::editKmlDocument(const QString& nodeId)
+QString MainWindow::ensureKmlEditable(const QString& nodeId)
 {
   // The document's own entry: the top of the entries of its file.
   QModelIndex root = m_layers->indexOfId(nodeId);
@@ -506,8 +522,15 @@ QString MainWindow::editKmlDocument(const QString& nodeId)
   }
   KmlReadOptions options;
   options.keepSource = true;
+  std::optional<KmlDocument> read;
   QString error;
-  std::optional<KmlDocument> read = readKmlFile(path, &error, options);
+  runBusy(
+      tr("Reading %1…").arg(QFileInfo(path).fileName()),
+      [&read, &path, options](QString* readError) {
+        read = readKmlFile(path, readError, options);
+        return read.has_value();
+      },
+      &error);
   if (!read) {
     QMessageBox::warning(this, tr("Edit KML"), error);
     return QString();
@@ -518,23 +541,89 @@ QString MainWindow::editKmlDocument(const QString& nodeId)
   const QString key = QStringLiteral("kmledit:") +
                       QUuid::createUuid().toString(QUuid::WithoutBraces);
   m_kmlEdits[key] = std::make_unique<KmlEditDocument>(*read, key, path);
-  // Its entries again, now from the document being edited.
-  const QModelIndex parent = root.parent();
-  const int32_t row = root.row();
-  m_refreshingKml = true;
-  m_layers->removeNode(root);
-  forgetRemovedKmlNodes();
-  m_kmlRoots.erase(rootId);
   const std::shared_ptr<const KmlDocument> shared = m_kmlEdits[key]->shared();
-  const QModelIndex edited =
-      addKmlFeature(*shared, shared->root, QString(), parent, row);
-  m_refreshingKml = false;
-  m_kmlRoots[m_layers->data(edited, LayerTreeModel::NodeIdRole).toString()] =
-      key;
+  if (!m_layers->data(root, LayerTreeModel::IsCollectionRole).toBool()) {
+    // A document of one entry: that entry made again.
+    const QModelIndex parent = root.parent();
+    const int32_t row = root.row();
+    const QString dir =
+        m_layers->data(root, LayerTreeModel::DirRole).toString();
+    m_refreshingKml = true;
+    m_folderSync->setFollowingRemovals(false);
+    m_layers->removeNode(root);
+    m_folderSync->setFollowingRemovals(true);
+    forgetRemovedKmlNodes();
+    m_kmlRoots.erase(rootId);
+    const QModelIndex edited =
+        addKmlFeature(*shared, shared->root, QString(), parent, row);
+    m_layers->setData(edited, dir, LayerTreeModel::DirRole);
+    m_refreshingKml = false;
+    m_kmlRoots[m_layers->data(edited, LayerTreeModel::NodeIdRole).toString()] =
+        key;
+    m_kmlActive = key;
+    updateKmlActions();
+    return key;
+  }
+  // Its entries made again in place, from the document being edited: the
+  // user sees no change.
+  const QPersistentModelIndex kept(root);
+  const QString current =
+      m_layers->data(m_layerDock->currentIndex(), LayerTreeModel::NodeIdRole)
+          .toString();
+  const QString currentPath = m_kmlNodes.count(current) != 0
+                                  ? m_kmlNodes.at(current).second
+                                  : QString();
+  const bool currentInside =
+      m_kmlNodes.count(current) != 0 && m_kmlNodes.at(current).first == path;
+  std::set<QString> expanded;
+  for (const std::pair<const QString, std::pair<QString, QString>>& node :
+       m_kmlNodes) {
+    if (node.second.first == path &&
+        m_layerDock->view()->isExpanded(m_layers->indexOfId(node.first))) {
+      expanded.insert(node.second.second);
+    }
+  }
+  const std::map<QString, double> opacities = kmlEntryOpacities(kept);
+  fillKmlEntry(kept, *shared);
+  forgetRemovedKmlNodes();
+  m_kmlRoots[rootId] = key;
+  m_kmlNodes[rootId] = {key, QString()};
+  m_kmlOpened[rootId] = shared;
+  restoreKmlEntryOpacities(kept, opacities);
+  for (const QString& feature : expanded) {
+    const QString id = kmlNodeFor(key, feature);
+    if (!id.isEmpty()) {
+      m_layerDock->view()->expand(m_layers->indexOfId(id));
+    }
+  }
+  if (currentInside) {
+    const QString id = kmlNodeFor(key, currentPath);
+    m_layerDock->setCurrentIndex(id.isEmpty() ? QModelIndex(kept)
+                                              : m_layers->indexOfId(id));
+  }
   m_kmlActive = key;
-  m_layerDock->setCurrentIndex(edited);
   updateKmlActions();
   return key;
+}
+
+bool MainWindow::isProjectKml(const QString& path) const
+{
+  return m_store && !m_store->relativePath(path).isEmpty();
+}
+
+QString MainWindow::editableKmlDocument()
+{
+  const QString id =
+      m_layers->data(m_layerDock->currentIndex(), LayerTreeModel::NodeIdRole)
+          .toString();
+  if (m_kmlNodes.count(id) != 0) {
+    const QString key = ensureKmlEditable(id);
+    if (!key.isEmpty()) {
+      return key;
+    }
+  }
+  const QString active = activeKmlDocument();
+  return active.isEmpty() ? newKmlDocument() : active;
 }
 
 void MainWindow::refreshKmlDocument(const QString& key)
@@ -695,7 +784,7 @@ void MainWindow::showKmlHandles()
 bool MainWindow::addKmlFeatureToActive(const QString& description,
                                        KmlFeature feature)
 {
-  const QString key = activeKmlDocument();
+  const QString key = editableKmlDocument();
   KmlEditDocument* document = kmlEditDocument(key);
   if (document == nullptr) {
     return false;
@@ -946,10 +1035,13 @@ void addMissingStyles(KmlDocument& into, const KmlDocument& from)
 
 bool MainWindow::pasteKml()
 {
-  const QString key = activeKmlDocument();
-  KmlEditDocument* document = kmlEditDocument(key);
   const std::optional<KmlDocument> copied = kmlToPaste();
-  if (document == nullptr || !copied) {
+  if (!copied) {
+    return false;
+  }
+  const QString key = editableKmlDocument();
+  KmlEditDocument* document = kmlEditDocument(key);
+  if (document == nullptr) {
     return false;
   }
   const KmlDocument& from = *copied;
@@ -975,7 +1067,7 @@ bool MainWindow::pasteKml()
   return done;
 }
 
-// The document's key, then the file to save it to.
+// The document's key, then the file to write.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 bool MainWindow::saveKmlDocument(const QString& key, const QString& path)
 {
@@ -983,39 +1075,138 @@ bool MainWindow::saveKmlDocument(const QString& key, const QString& path)
   if (document == nullptr) {
     return false;
   }
-  if (!saveKmlTo(this, document->document(), path, tr("Save KML Document"))) {
+  if (!saveKmlTo(this, document->document(), path, tr("Export KML"))) {
     return false;
   }
-  document->setSaved(path);
+  // A project's document stays the project's: the file is a copy. Without
+  // a project, the file is where the document now is.
+  if (!isProjectKml(document->filePath())) {
+    document->setSaved(path);
+  }
   updateKmlActions();
   return true;
 }
 
-bool MainWindow::saveKmlActive(bool as)
+QModelIndex MainWindow::selectedKmlRoot() const
+{
+  for (QModelIndex up = m_layerDock->currentIndex(); up.isValid();
+       up = up.parent()) {
+    if (m_kmlRoots.count(
+            m_layers->data(up, LayerTreeModel::NodeIdRole).toString()) != 0) {
+      return up;
+    }
+  }
+  return QModelIndex();
+}
+
+bool MainWindow::exportKmlActive()
 {
   // What was switched in the tree is in the file.
   applyKmlVisibility();
-  const QString key = activeKmlDocument();
-  KmlEditDocument* document = kmlEditDocument(key);
-  if (document == nullptr) {
+  // The selected document, as it is shown (edited or not), else the one
+  // edited last.
+  const QModelIndex root = selectedKmlRoot();
+  const QString key =
+      root.isValid()
+          ? m_kmlRoots.at(
+                m_layers->data(root, LayerTreeModel::NodeIdRole).toString())
+          : activeKmlDocument();
+  const KmlEditDocument* edited = kmlEditDocument(key);
+  const std::shared_ptr<const KmlDocument> shown =
+      edited != nullptr ? edited->shared() : sharedKmlDocument(key, nullptr);
+  if (!shown) {
     return false;
   }
-  QString path = document->filePath();
-  if (as || path.isEmpty()) {
-    path = QFileDialog::getSaveFileName(
-        this, tr("Save KML Document"),
-        path.isEmpty() ? tr("%1.kml").arg(document->document().root.name)
-                       : path,
-        tr("KML (*.kml);;KMZ with its pictures (*.kmz)"));
-    if (path.isEmpty()) {
-      return false;
+  const QString name = shown->root.name.isEmpty()
+                           ? QFileInfo(shown->path).completeBaseName()
+                           : shown->root.name;
+  QString path = QFileDialog::getSaveFileName(
+      this, tr("Export KML or KMZ"), tr("%1.kml").arg(name),
+      tr("KML (*.kml);;KMZ with its pictures (*.kmz)"));
+  if (path.isEmpty()) {
+    return false;
+  }
+  if (!path.endsWith(QLatin1String(".kml"), Qt::CaseInsensitive) &&
+      !path.endsWith(QLatin1String(".kmz"), Qt::CaseInsensitive)) {
+    path += QStringLiteral(".kml");
+  }
+  if (edited != nullptr) {
+    return saveKmlDocument(key, path);
+  }
+  return saveKmlTo(this, *shown, path, tr("Export KML"));
+}
+
+QString MainWindow::projectKmlPath(const QString& path) const
+{
+  return isProjectKml(path) ? m_store->relativePath(path) : path;
+}
+
+bool MainWindow::flushKmlDocuments(QString* errorString)
+{
+  // The project's own documents that changed, each into its folder.
+  bool written = true;
+  for (const std::pair<const QString, std::unique_ptr<KmlEditDocument>>&
+           edited : m_kmlEdits) {
+    KmlEditDocument& document = *edited.second;
+    if (!document.isModified() || !isProjectKml(document.filePath())) {
+      continue;
     }
-    if (!path.endsWith(QLatin1String(".kml"), Qt::CaseInsensitive) &&
-        !path.endsWith(QLatin1String(".kmz"), Qt::CaseInsensitive)) {
-      path += QStringLiteral(".kml");
+    if (writeKmlFolder(document.document(),
+                       QFileInfo(document.filePath()).absolutePath(),
+                       errorString)) {
+      document.setSaved(document.filePath());
+    } else {
+      written = false;
     }
   }
-  return saveKmlDocument(key, path);
+  return written;
+}
+
+void MainWindow::kmlDataMoved(const QString& from, const QString& to)
+{
+  // Documents in what moved: their files are elsewhere now. Written
+  // before the move (flushKmlDocuments()), they are shown again from
+  // there, as they are on disk.
+  const QString fromPath = m_store->absolutePath(from);
+  const QString toPath = m_store->absolutePath(to);
+  for (std::pair<const QString, QString>& root : m_kmlRoots) {
+    KmlEditDocument* document = kmlEditDocument(root.second);
+    const QString file =
+        document != nullptr ? document->filePath() : root.second;
+    if (!file.startsWith(fromPath + QLatin1Char('/'))) {
+      continue;
+    }
+    const QString moved = toPath + file.mid(fromPath.size());
+    if (document != nullptr) {
+      if (m_kmlSelection && m_kmlSelection->first == root.second) {
+        m_kmlSelection.reset();
+      }
+      if (m_kmlActive == root.second) {
+        m_kmlActive.clear();
+      }
+      m_kmlEdits.erase(root.second);
+    }
+    root.second = moved;
+    // Its entries made again once the move is over.
+    const QString id = root.first;
+    QTimer::singleShot(0, this, [this, id, moved]() {
+      const QModelIndex node = m_layers->indexOfId(id);
+      QString error;
+      const std::shared_ptr<const KmlDocument> shown =
+          sharedKmlDocument(moved, &error);
+      if (!node.isValid() || !shown) {
+        return;
+      }
+      m_kmlOpened[id] = shown;
+      m_kmlNodes[id] = {moved, QString()};
+      const std::map<QString, double> opacities = kmlEntryOpacities(node);
+      fillKmlEntry(node, *shown);
+      forgetRemovedKmlNodes();
+      restoreKmlEntryOpacities(node, opacities);
+      showKmlHandles();
+      updateKmlActions();
+    });
+  }
 }
 
 void MainWindow::startKmlDrawing(int32_t kind)
@@ -1023,8 +1214,10 @@ void MainWindow::startKmlDrawing(int32_t kind)
   if (m_globeView == nullptr) {
     return;
   }
-  if (activeKmlDocument().isEmpty()) {
-    newKmlDocument();
+  // The document drawn in: the selected one, made editable, else the one
+  // edited last, else a new one.
+  if (kind != DrawingHole && editableKmlDocument().isEmpty()) {
+    return;
   }
   m_kmlDrawing = kind;
   switch (kind) {
@@ -1100,9 +1293,21 @@ bool MainWindow::kmlClicked(LonLat point, double degreesPerPixel)
   }
   // The element there: its entry current in the layer tree; one of a
   // document being edited selected too.
-  const std::optional<KmlHit> hit = kmlItemAt(point, degreesPerPixel);
+  std::optional<KmlHit> hit = kmlItemAt(point, degreesPerPixel);
   if (hit && !hit->nodeId.isEmpty()) {
     showLayerNode(hit->nodeId);
+    // A project's own document is edited where it is: the element clicked
+    // is selected for editing, the document made editable first. Not a
+    // large one, which a click only looks at (reading it to edit takes
+    // a while); any edit of it does that.
+    constexpr qint64 clickEditMaxBytes = qint64{2} * 1024 * 1024;
+    if (kmlEditDocument(hit->file) == nullptr && isProjectKml(hit->file) &&
+        QFileInfo(hit->file).size() < clickEditMaxBytes) {
+      const QString key = ensureKmlEditable(hit->nodeId);
+      if (!key.isEmpty()) {
+        hit->file = key;
+      }
+    }
   }
   if (hit && kmlEditDocument(hit->file) != nullptr) {
     selectKmlFeature(hit->file, hit->path);
@@ -1533,7 +1738,7 @@ bool MainWindow::setKmlEntryFeature(const QString& nodeId,
         writeKml(changed) == writeKml(*shown)) {
       return false;
     }
-    key = editKmlDocument(nodeId);
+    key = ensureKmlEditable(nodeId);
     if (key.isEmpty()) {
       return false;
     }
@@ -1617,11 +1822,19 @@ QJsonArray MainWindow::kmlProjectEntries()
     entry.insert(QStringLiteral("node"), root.first);
     KmlEditDocument* document = kmlEditDocument(root.second);
     if (document == nullptr) {
-      entry.insert(QStringLiteral("path"), root.second);
+      entry.insert(QStringLiteral("path"), projectKmlPath(root.second));
       entries.append(entry);
       continue;
     }
     entry.insert(QStringLiteral("editable"), true);
+    // The project's own document: its file, written by
+    // flushKmlDocuments().
+    if (isProjectKml(document->filePath())) {
+      entry.insert(QStringLiteral("path"),
+                   projectKmlPath(document->filePath()));
+      entries.append(entry);
+      continue;
+    }
     // Changes not saved to the document's file are kept in the project:
     // the file stays as it was.
     if (document->filePath().isEmpty() || document->isModified()) {
@@ -1643,9 +1856,13 @@ MainWindow::kmlProjectDocument(const QJsonObject& entry, QString* path)
 {
   // A file shown as it is, or a document being edited: from its file, or
   // from the text the project kept (its changes).
-  const QString file = entry.contains(QStringLiteral("path"))
-                           ? entry.value(QStringLiteral("path")).toString()
-                           : entry.value(QStringLiteral("file")).toString();
+  QString file = entry.contains(QStringLiteral("path"))
+                     ? entry.value(QStringLiteral("path")).toString()
+                     : entry.value(QStringLiteral("file")).toString();
+  // The project's own documents are given relative to its folder.
+  if (m_store && !file.isEmpty() && QDir::isRelativePath(file)) {
+    file = m_store->absolutePath(file);
+  }
   const bool text = entry.contains(QStringLiteral("text"));
   QString error;
   *path = file;

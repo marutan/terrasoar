@@ -3272,24 +3272,8 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <translation>Refresh</translation>
         </message>
         <message>
-            <source>Save As KML or KMZ…</source>
-            <translation>Save As KML or KMZ…</translation>
-        </message>
-        <message>
-            <source>Save As KML or KMZ</source>
-            <translation>Save As KML or KMZ</translation>
-        </message>
-        <message>
             <source>Reading %1…</source>
             <translation>Reading %1…</translation>
-        </message>
-        <message>
-            <source>Edit This Document</source>
-            <translation>Edit This Document</translation>
-        </message>
-        <message>
-            <source>Select a KML entry to edit its file.</source>
-            <translation>Select a KML entry to edit its file.</translation>
         </message>
         <message>
             <source>&amp;KML</source>
@@ -3302,14 +3286,6 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>Start a KML document of your own to draw places, paths and areas</source>
             <translation>Start a KML document of your own to draw places, paths and areas</translation>
-        </message>
-        <message>
-            <source>&amp;Edit This Document</source>
-            <translation>&amp;Edit This Document</translation>
-        </message>
-        <message>
-            <source>Make the KML document of the selected entry editable</source>
-            <translation>Make the KML document of the selected entry editable</translation>
         </message>
         <message>
             <source>Add &amp;Placemark</source>
@@ -3374,14 +3350,6 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>&amp;Delete</source>
             <translation>&amp;Delete</translation>
-        </message>
-        <message>
-            <source>Sa&amp;ve KML Document</source>
-            <translation>Sa&amp;ve KML Document</translation>
-        </message>
-        <message>
-            <source>Save KML Document &amp;As…</source>
-            <translation>Save KML Document &amp;As…</translation>
         </message>
         <message>
             <source>&amp;Undo %1</source>
@@ -3454,10 +3422,6 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>Paste</source>
             <translation>Paste</translation>
-        </message>
-        <message>
-            <source>Save KML Document</source>
-            <translation>Save KML Document</translation>
         </message>
         <message>
             <source>KML (*.kml);;KMZ with its pictures (*.kmz)</source>
@@ -3921,6 +3885,34 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
         <message>
             <source>The project's data couldn't be moved, so the change was undone. %1</source>
             <translation>The project's data couldn't be moved, so the change was undone. %1</translation>
+        </message>
+        <message>
+            <source>Importing %1…</source>
+            <translation>Importing %1…</translation>
+        </message>
+        <message>
+            <source>Export KML or KMZ…</source>
+            <translation>Export KML or KMZ…</translation>
+        </message>
+        <message>
+            <source>Export KML or KMZ</source>
+            <translation>Export KML or KMZ</translation>
+        </message>
+        <message>
+            <source>&amp;Export KML or KMZ…</source>
+            <translation>&amp;Export KML or KMZ…</translation>
+        </message>
+        <message>
+            <source>Write the KML document as a file of its own, for other programs</source>
+            <translation>Write the KML document as a file of its own, for other programs</translation>
+        </message>
+        <message>
+            <source>The new KML document couldn't be put in the project: %1</source>
+            <translation>The new KML document couldn't be put in the project: %1</translation>
+        </message>
+        <message>
+            <source>Export KML</source>
+            <translation>Export KML</translation>
         </message>
     </context>
     <context>

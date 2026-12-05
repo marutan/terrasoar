@@ -36,6 +36,7 @@
 
 #include <cpl_conv.h>
 
+#include "ts/base/replacefile.h"
 #include "ts/kml/kmloverlays.h"
 #include "ts/kml/kmlreader.h"
 
@@ -1481,6 +1482,58 @@ bool writeKmlFile(const KmlDocument& document, const QString& path,
   if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() ||
       !file.commit()) {
     return writeFailed(errorString, path, file.errorString());
+  }
+  return true;
+}
+
+// The document, then the folder it goes in.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+bool writeKmlFolder(const KmlDocument& document, const QString& dir,
+                    QString* errorString, QStringList* missing)
+{
+  // As in a KMZ: the files it uses beside it, or in files/.
+  KmlDocument copy = document;
+  const std::vector<BakedPicture> baked = bakePictures(document, copy);
+  std::map<QString, QByteArray> members = kmzMembers(document, copy, missing);
+  std::set<QString> taken;
+  for (const BakedPicture& picture : baked) {
+    const QString member =
+        QStringLiteral("files/") + bakedName(*picture.overlay, taken);
+    members[member] = picture.png;
+    picture.overlay->bakedPicture = KmlBakedPicture{member, picture.box};
+  }
+  const QDir folder(dir);
+  if (!folder.mkpath(QStringLiteral("."))) {
+    return writeFailed(errorString, dir,
+                       QCoreApplication::translate(
+                           "ts::KmlWriter", "the folder can't be made."));
+  }
+  for (const std::pair<const QString, QByteArray>& member : members) {
+    // Never outside the folder.
+    const QString relative = QDir::cleanPath(member.first);
+    if (relative.startsWith(QLatin1String("..")) ||
+        QDir::isAbsolutePath(relative)) {
+      continue;
+    }
+    const QString target = folder.filePath(relative);
+    // A file already there as it is isn't written again.
+    QFile existing(target);
+    if (existing.open(QIODevice::ReadOnly) &&
+        existing.size() == member.second.size() &&
+        existing.readAll() == member.second) {
+      continue;
+    }
+    existing.close();
+    folder.mkpath(QFileInfo(target).absolutePath());
+    QString why;
+    if (!replaceFile(target, member.second, &why)) {
+      return writeFailed(errorString, target, why);
+    }
+  }
+  const QString path = folder.filePath(QStringLiteral("doc.kml"));
+  QString why;
+  if (!replaceFile(path, writeKml(copy), &why)) {
+    return writeFailed(errorString, path, why);
   }
   return true;
 }
