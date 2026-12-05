@@ -55,15 +55,39 @@ namespace
 {
 
 // The lock, journal, trash and backups, inside a project folder.
-constexpr QLatin1String lockName(".lock");
-constexpr QLatin1String journalName(".journal.json");
-constexpr QLatin1String trashName(".trash");
-constexpr QLatin1String backupsName(".backups");
+QLatin1String lockName()
+{
+  return QLatin1String(".lock");
+}
+
+QLatin1String journalName()
+{
+  return QLatin1String(".journal.json");
+}
+
+QLatin1String trashName()
+{
+  return QLatin1String(".trash");
+}
+
+QLatin1String backupsName()
+{
+  return QLatin1String(".backups");
+}
+
 /** What unfinished copies are called until they are whole. */
-constexpr QLatin1String partSuffix(".part");
+QLatin1String partSuffix()
+{
+  return QLatin1String(".part");
+}
+
 /** Backup and trash names: the UTC time they were made. */
-constexpr QLatin1String backupIdFormat("yyyyMMdd'T'HHmmsszzz'Z'");
-/** The length of a name made with backupIdFormat. */
+QLatin1String backupIdFormat()
+{
+  return QLatin1String("yyyyMMdd'T'HHmmsszzz'Z'");
+}
+
+/** The length of a name made with backupIdFormat(). */
 constexpr int32_t backupIdLength = 19;
 /** The largest project file looked at when searching for projects. */
 constexpr qint64 projectFileMaxBytes = qint64{64} * 1024 * 1024;
@@ -311,7 +335,7 @@ bool isFree(const QDir& dir, const QStringList& names)
 {
   // The part first: once it has gone, the whole file is there.
   return std::none_of(names.begin(), names.end(), [&dir](const QString& name) {
-    return QFileInfo::exists(dir.filePath(name + partSuffix)) ||
+    return QFileInfo::exists(dir.filePath(name + partSuffix())) ||
            QFileInfo::exists(dir.filePath(name));
   });
 }
@@ -334,7 +358,8 @@ bool claimNames(const QDir& dir, const QStringList& names,
                 std::vector<std::unique_ptr<QFile>>* parts)
 {
   for (const QString& name : names) {
-    parts->push_back(std::make_unique<QFile>(dir.filePath(name + partSuffix)));
+    parts->push_back(
+        std::make_unique<QFile>(dir.filePath(name + partSuffix())));
     if (!parts->back()->open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
       // Taken by another copy (which may already have finished or let it
       // go again), unless nothing can be written here at all.
@@ -398,7 +423,7 @@ void deleteUnfinished(const QString& dir)
 {
   const QStringList files = filesUnder(dir);
   for (const QString& file : files) {
-    if (file.endsWith(partSuffix)) {
+    if (file.endsWith(partSuffix())) {
       QFile::remove(QDir(dir).filePath(file));
     }
   }
@@ -447,7 +472,7 @@ QString trashedFrom(const QString& pathFile)
 void takeBackFromTrash(const QString& dir, const std::set<QString>& wanted)
 {
   const QDir project(dir);
-  const QDir trashDir(project.filePath(trashName));
+  const QDir trashDir(project.filePath(trashName()));
   const QStringList entries =
       trashDir.entryList({QStringLiteral("*.path")}, QDir::Files, QDir::Name);
   for (const QString& path : wanted) {
@@ -590,7 +615,7 @@ QString ProjectStore::freeName(const QString& dir, const QString& fileName,
   for (int32_t number = 1;; ++number) {
     const QString name = numberedName(fileName, number, folder);
     if (!QFileInfo::exists(directory.filePath(name)) &&
-        !QFileInfo::exists(directory.filePath(name + partSuffix))) {
+        !QFileInfo::exists(directory.filePath(name + partSuffix()))) {
       return name;
     }
   }
@@ -744,7 +769,7 @@ std::optional<QString> ProjectStore::copyProject(const QString& projectDir,
       QDir(QFileInfo(*file).absolutePath()).filePath(QLatin1String(dataFolder));
   const QStringList files = filesUnder(from);
   for (const QString& path : files) {
-    if (path.endsWith(partSuffix)) {
+    if (path.endsWith(partSuffix())) {
       continue;
     }
     const QString target = QDir(to).filePath(path);
@@ -783,7 +808,7 @@ bool ProjectStore::open(const QString& projectFile, QString* errorString)
     return false;
   }
   std::unique_ptr<QLockFile> lock =
-      std::make_unique<QLockFile>(QDir(dir).filePath(lockName));
+      std::make_unique<QLockFile>(QDir(dir).filePath(lockName()));
   // Only a lock whose program has gone is stale, however old it is.
   lock->setStaleLockTime(0);
   if (!lock->tryLock(0)) {
@@ -820,9 +845,9 @@ bool ProjectStore::open(const QString& projectFile, QString* errorString)
     return false;
   }
   deleteUnfinished(absolutePath(QLatin1String(dataFolder)));
-  const QDir backupsDir(QDir(m_dir).filePath(backupsName));
+  const QDir backupsDir(QDir(m_dir).filePath(backupsName()));
   const QStringList unfinished = backupsDir.entryList(
-      {QStringLiteral("*") + partSuffix}, QDir::Dirs | QDir::NoDotAndDotDot);
+      {QStringLiteral("*") + partSuffix()}, QDir::Dirs | QDir::NoDotAndDotDot);
   for (const QString& name : unfinished) {
     QDir(backupsDir.filePath(name)).removeRecursively();
   }
@@ -1002,7 +1027,7 @@ bool ProjectStore::trash(const QString& relativePath, QString* errorString)
                                             "%1 is not in the project.")
                     .arg(QDir::toNativeSeparators(path)));
   }
-  const QString trashDir = QDir(m_dir).filePath(trashName);
+  const QString trashDir = QDir(m_dir).filePath(trashName());
   if (!QDir().mkpath(trashDir)) {
     return fail(errorString,
                 QCoreApplication::translate("ts::ProjectStore",
@@ -1010,7 +1035,8 @@ bool ProjectStore::trash(const QString& relativePath, QString* errorString)
                     .arg(QDir::toNativeSeparators(trashDir)));
   }
   const QString id = freeName(
-      trashDir, QDateTime::currentDateTimeUtc().toString(backupIdFormat), true);
+      trashDir, QDateTime::currentDateTimeUtc().toString(backupIdFormat()),
+      true);
   if (!writeBytes(QDir(trashDir).filePath(id + QStringLiteral(".path")),
                   this->relativePath(path).toUtf8(), errorString)) {
     return false;
@@ -1040,10 +1066,10 @@ bool ProjectStore::backup(const QDateTime& nowUtc, bool force,
       return true;
     }
   }
-  const QString backupsDir = QDir(m_dir).filePath(backupsName);
+  const QString backupsDir = QDir(m_dir).filePath(backupsName());
   const QString id =
-      freeName(backupsDir, nowUtc.toUTC().toString(backupIdFormat), true);
-  const QString part = QDir(backupsDir).filePath(id + partSuffix);
+      freeName(backupsDir, nowUtc.toUTC().toString(backupIdFormat()), true);
+  const QString part = QDir(backupsDir).filePath(id + partSuffix());
   QDir(part).removeRecursively();
   if (!QDir().mkpath(part)) {
     return fail(errorString,
@@ -1061,7 +1087,7 @@ bool ProjectStore::backup(const QDateTime& nowUtc, bool force,
   const QString data = absolutePath(QLatin1String(dataFolder));
   const QStringList files = filesUnder(data);
   for (const QString& file : files) {
-    if (file.endsWith(partSuffix)) {
+    if (file.endsWith(partSuffix())) {
       continue;
     }
     const QString from = QDir(data).filePath(file);
@@ -1098,15 +1124,15 @@ std::vector<ProjectBackup> ProjectStore::backups() const
   if (!isOpen()) {
     return found;
   }
-  const QStringList names = QDir(QDir(m_dir).filePath(backupsName))
+  const QStringList names = QDir(QDir(m_dir).filePath(backupsName()))
                                 .entryList(QDir::Dirs | QDir::NoDotAndDotDot);
   for (const QString& name : names) {
-    if (name.endsWith(partSuffix)) {
+    if (name.endsWith(partSuffix())) {
       continue;
     }
     // A second backup in the same millisecond has " (2)" after the time.
     const QDateTime read =
-        QDateTime::fromString(name.left(backupIdLength), backupIdFormat);
+        QDateTime::fromString(name.left(backupIdLength), backupIdFormat());
     if (read.isValid()) {
       found.push_back(
           {name, QDateTime(read.date(), read.time(), QTimeZone::utc())});
@@ -1127,7 +1153,7 @@ bool ProjectStore::restoreBackup(const QString& id, QString* errorString)
                                  "ts::ProjectStore", "No project is open."));
   }
   const QString backupDir =
-      QDir(QDir(m_dir).filePath(backupsName)).filePath(id);
+      QDir(QDir(m_dir).filePath(backupsName())).filePath(id);
   const QString backupFile = projectFileIn(backupDir);
   if (id.isEmpty() || id.contains(QLatin1Char('/')) || backupFile.isEmpty()) {
     return fail(errorString, QCoreApplication::translate(
@@ -1201,7 +1227,7 @@ bool ProjectStore::finishJournal(QString* errorString)
 
 void ProjectStore::emptyTrash() const
 {
-  const QDir trashDir(QDir(m_dir).filePath(trashName));
+  const QDir trashDir(QDir(m_dir).filePath(trashName()));
   if (!trashDir.exists()) {
     return;
   }
@@ -1209,7 +1235,7 @@ void ProjectStore::emptyTrash() const
   std::set<QString> needed = pathsInFile(m_file);
   for (const ProjectBackup& backup : backups()) {
     const QString file = projectFileIn(
-        QDir(QDir(m_dir).filePath(backupsName)).filePath(backup.id));
+        QDir(QDir(m_dir).filePath(backupsName())).filePath(backup.id));
     const std::set<QString> paths = pathsInFile(file);
     needed.insert(paths.begin(), paths.end());
   }
@@ -1238,7 +1264,7 @@ void ProjectStore::emptyTrash() const
 
 QString ProjectStore::journalFile() const
 {
-  return QDir(m_dir).filePath(journalName);
+  return QDir(m_dir).filePath(journalName());
 }
 
 } // namespace ts
