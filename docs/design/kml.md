@@ -437,7 +437,7 @@ they are; local files that can't be read are reported (not an error).
 **Exporting.** `ts::kmlExtract()` makes a document of one folder (or
 overlay or link) with the shared styles it uses, keeping its text.
 `ts::kmlDocumentOf()` makes a document of named geometries in one style.
-In the window: Save As KML or KMZ… on a KML entry of the layer tree
+In the window: Export KML or KMZ… on a KML entry of the layer tree
 (the file read again with its text kept: the whole document for its top
 entry, else that folder), Save as KML… in the elevation profile window
 (the line, along the ground) and Export as KML… in Offline Regions (the
@@ -501,12 +501,19 @@ with the one saved.
 
 **In the window** (`mainwindowkml.cpp`):
 
-- *KML → New KML Document* makes an empty Document; *Edit This Document*
-  (or the entry's menu) reads an opened file again with its text kept
-  and puts the editable copy in its place in the layer tree. The
-  document edits go to (the *active* one) is the selected entry's, else
-  the last edited; new elements go in the selected folder (or the
-  selected element's).
+- *KML → New KML Document* makes an empty Document where the user is
+  in the tree (in a project: in a folder of its own, written at once).
+  There is no step to start editing: every edit first makes the
+  document editable (`ensureKmlEditable()`), reading the file again with
+  its text kept and making its entries again in place, keeping their
+  ids, folder on disk, opacity, expansion and the selection, so the user
+  sees no change. Large documents therefore stay on the quick read-only
+  path until they are first changed. The document edits go to
+  (`editableKmlDocument()`) is the selected entry's, else the last
+  edited, else a new one; new elements go in the selected folder (or the
+  selected element's). A click on an element of a project's document
+  under 2 MB makes it editable and selects the element; a larger one's
+  click only looks.
 - *Add Placemark* takes the next click; *Add Path* and *Add Polygon*
   use the view's line and polygon drawing (shared with elevation
   profiles and offline regions, each taking only drawings it asked for);
@@ -537,8 +544,8 @@ with the one saved.
   (`showKmlEntryProperties()`) opens the same dialog for that element.
   For a document opened as it is, the dialog shows the file as opened;
   only if what it gives back writes differently (`writeKml()` of the
-  document with and without the change) does the document become the
-  editable copy (as Edit This Document) and take the change
+  document with and without the change) does the document become
+  editable and take the change
   (`setKmlEntryFeature()`). Elements of a document a network link
   fetched have no Properties…. Choosing an element's entry in the tree
   selects it (`kmlEntryChosen()`), as a click on it does.
@@ -549,19 +556,33 @@ with the one saved.
   each change the document's entries are made again from it, their
   layer sources carrying the revision (`"rev"`) so their providers and
   tiles are made again.
-- *Undo*, *Redo* (Ctrl+Z, Ctrl+Shift+Z), *Save KML Document* and *Save
-  KML Document As…* (KML or KMZ) work on the active document.
+- *Undo*, *Redo* (Ctrl+Z, Ctrl+Shift+Z) work on the active document;
+  *Export KML or KMZ…* writes the selected (else active) document to a
+  file of its own; a project's document stays the project's.
 
 ## Projects
 
+KML lives in the project ([projects.md](projects.md)). Opening a KML or
+KMZ file with a project open imports it (`MainWindow::importKml()`): it
+is read with its text kept and written with `ts::writeKmlFolder()` into
+a folder of its own in the folder of the tree's folder it goes in
+(`data/<folder>/<file name>/`): `doc.kml`, unchanged text written as it
+was read, and the files it uses as a KMZ holds them (relative ones where
+they were, others in `files/`), a KMZ thus unpacked. The document's entry
+has that folder as its `dir`, so it moves with the tree's folders. The
+file opened is only read.
+
 A project lists its KML documents (`kml`, [layer-model.md](layer-model.md#project-files)):
-each by the id of its entry in the layer tree and its file, or its text
-for a document never saved. On saving, an edited document linked to a
-file with unsaved changes asks: save them to the file, or keep them in
-the project (its text, with the file it belongs to; opened again, it is
-still modified). The entries inside a document's entry aren't saved;
-opening the project makes them again from the file or text, so links,
-lists and regions work as when the file was opened.
+each by the id of its entry in the layer tree and its `doc.kml`,
+relative to the project folder, `editable` if it was being edited.
+Saving the project first writes every edited document that changed into
+its folder (`flushKmlDocuments()`, also before data moves on disk). When
+a document's folder moves, it is shown again from there. Removing a
+document's entry moves its folder to the project's trash. Without a
+project (none could be opened), files are shown where they are and an
+edited one is kept as its text. The entries inside a document's entry
+aren't saved; opening the project makes them again from the file, so
+links, lists and regions work as when the file was opened.
 
 ## Tests
 

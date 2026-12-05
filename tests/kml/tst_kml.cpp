@@ -1844,6 +1844,60 @@ private slots:
     validate(ts::writeKml(read(QStringLiteral("everything.kml"))));
   }
 
+  void writeFolder()
+  {
+    // Unpacked as a KMZ holds it: doc.kml, the files it uses beside it or
+    // in files/; the KML itself as it was read.
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    QString error;
+    std::optional<ts::KmlDocument> document = ts::readKmlFile(
+        fixture(QStringLiteral("archive.kmz")), &error, keeping());
+    if (!document) {
+      QFAIL(qPrintable(error));
+    }
+    ts::KmlFeature overlay;
+    overlay.kind = ts::KmlFeature::Kind::ScreenOverlay;
+    overlay.name = QStringLiteral("Legend");
+    overlay.iconHref = fixture(QStringLiteral("images/legend.png"));
+    overlay.screen = ts::KmlScreenPlacement();
+    document->root.children.push_back(overlay);
+    const QString dir = folder.filePath(QStringLiteral("Archive"));
+    QVERIFY2(ts::writeKmlFolder(*document, dir, &error), qPrintable(error));
+    for (const char* name : {"doc.kml", "files/icon.png", "files/square.png",
+                             "files/legend.png"}) {
+      QVERIFY2(QFileInfo::exists(QDir(dir).filePath(QLatin1String(name))),
+               name);
+    }
+    const std::optional<ts::KmlDocument> again =
+        ts::readKmlFile(QDir(dir).filePath(QStringLiteral("doc.kml")), &error);
+    if (!again) {
+      QFAIL(qPrintable(error));
+    }
+    const ts::KmlFeature* legend = find(again->root, QStringLiteral("Legend"));
+    QCOMPARE(legend != nullptr ? legend->iconHref : QString(),
+             QStringLiteral("files/legend.png"));
+    QVERIFY(
+        !QImage::fromData(ts::readKmlResource(
+                              *again, QStringLiteral("files/icon.png"), &error))
+             .isNull());
+    // A plain file read with its source is written back byte for byte.
+    std::optional<ts::KmlDocument> plain = ts::readKmlFile(
+        fixture(QStringLiteral("everything.kml")), &error, keeping());
+    if (!plain) {
+      QFAIL(qPrintable(error));
+    }
+    const QString plainDir = folder.filePath(QStringLiteral("Everything"));
+    QVERIFY2(ts::writeKmlFolder(*plain, plainDir, &error), qPrintable(error));
+    QFile original(fixture(QStringLiteral("everything.kml")));
+    QFile copy(QDir(plainDir).filePath(QStringLiteral("doc.kml")));
+    QVERIFY(original.open(QIODevice::ReadOnly) &&
+            copy.open(QIODevice::ReadOnly));
+    QCOMPARE(copy.readAll(), original.readAll());
+    QVERIFY(QFileInfo::exists(
+        QDir(plainDir).filePath(QStringLiteral("images/overlay.png"))));
+  }
+
   void writeKmz()
   {
     // A KMZ keeps the files it uses: relative ones where they were, others

@@ -282,6 +282,13 @@ void sendMouse(QWidget* widget, QEvent::Type type, QPointF position,
   QCoreApplication::sendEvent(widget, &event);
 }
 
+/** Returns the bytes of the file at @p path (empty if it can't be read). */
+QByteArray fileBytes(const QString& path)
+{
+  QFile file(path);
+  return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
 /** Returns row @p row at the top of the tree (in the project entry). */
 QModelIndex topRow(const ts::LayerTreeModel* model, int32_t row)
 {
@@ -954,7 +961,7 @@ private:
                 QStringLiteral("saveFolderAsProjectAction")) == nullptr);
     // Add Folder there: above the layer, in the folder.
     QAction* addFolder =
-        menu->findChild<QAction*>(QStringLiteral("addFolderAction"));
+        menu->findChild<QAction*>(QStringLiteral("addTreeFolderAction"));
     if (addFolder == nullptr) {
       QFAIL("no Add Folder");
     }
@@ -962,6 +969,47 @@ private:
     QCOMPARE(model->rowCount(folder), 2);
     QCOMPARE(model->data(model->index(0, 0, folder)).toString(),
              QStringLiteral("New Folder"));
+  }
+
+  /** kmlInProject(), continued: a document moved, removed; a new one. */
+  void kmlInProjectMoves(ts::MainWindow* window, const QString& docId)
+  {
+    ts::LayerTreeModel* model = window->layerModel();
+    const QDir project(window->projectStore()->projectDir());
+    // Moved into a folder: its folder on disk goes too, and it is shown
+    // from there.
+    const QPersistentModelIndex folder =
+        model->addCollection(QStringLiteral("Trips"), model->projectRoot(), 0);
+    QVERIFY(model->moveNode(model->indexOfId(docId), folder, 0));
+    QVERIFY(QFileInfo::exists(
+        project.filePath(QStringLiteral("data/Trips/everything/doc.kml"))));
+    QVERIFY(!QFileInfo::exists(
+        project.filePath(QStringLiteral("data/everything"))));
+    QCoreApplication::processEvents();
+    const QModelIndex moved = model->indexOfId(docId);
+    QCOMPARE(model->data(moved, ts::LayerTreeModel::DirRole).toString(),
+             QStringLiteral("data/Trips/everything"));
+    QVERIFY(childNamed(*model, moved, QStringLiteral("Shapes")).isValid());
+    QVERIFY(fileBytes(window->projectPath())
+                .contains("data/Trips/everything/doc.kml"));
+    // A new document: in the project at once.
+    window->findChild<ts::LayerTreeDock*>()->setCurrentIndex(QModelIndex());
+    window->newKmlDocument();
+    QVERIFY(QFileInfo::exists(
+        project.filePath(QStringLiteral("data/Untitled/doc.kml"))));
+    // Removed: its data goes to the trash.
+    QModelIndex archive;
+    for (int32_t row = 0; row < topCount(model); ++row) {
+      if (model->data(topRow(model, row), ts::LayerTreeModel::DirRole)
+              .toString() == QLatin1String("data/archive")) {
+        archive = topRow(model, row);
+      }
+    }
+    QVERIFY(archive.isValid());
+    QVERIFY(model->removeNode(archive));
+    QVERIFY(
+        !QFileInfo::exists(project.filePath(QStringLiteral("data/archive"))));
+    QVERIFY(!QDir(project.filePath(QStringLiteral(".trash"))).isEmpty());
   }
 
   // NOLINTNEXTLINE(readability-redundant-access-specifiers): Qt's slots marker
@@ -2044,6 +2092,96 @@ private slots:
     QCOMPARE(model->data(folder).toString(), QStringLiteral("New Folder"));
     QVERIFY(remove->isEnabled());
     projectTreeData(&window, folder, dir.path());
+  }
+
+  void kmlInProject()
+  {
+    if (!ts::GlobeView::isOpenGlAvailable()) {
+      QSKIP("No OpenGL view on this platform.");
+    }
+    // In a project, KML is copied in and edited there: the file opened
+    // never changes.
+    QTemporaryDir dir;
+    const QString original =
+        QStringLiteral(TS_TEST_DATA_DIR "/kml/everything.kml");
+    const QString picture =
+        QStringLiteral(TS_TEST_DATA_DIR "/kml/images/overlay.png");
+    const QByteArray originalBytes = fileBytes(original);
+    const QDateTime originalTime = QFileInfo(original).lastModified();
+    const QDateTime pictureTime = QFileInfo(picture).lastModified();
+    QString error;
+    QString projectFile;
+    QString docId;
+    {
+      ts::MainWindow window;
+      QVERIFY2(window.newProject(dir.path(), QStringLiteral("Kml"), &error),
+               qPrintable(error));
+      projectFile = window.projectPath();
+      const QDir project(window.projectStore()->projectDir());
+      ts::LayerTreeModel* model = window.layerModel();
+      QVERIFY2(window.openFile(original, &error), qPrintable(error));
+      const QPersistentModelIndex document = topRow(model, 0);
+      docId = model->data(document, ts::LayerTreeModel::NodeIdRole).toString();
+      QCOMPARE(model->data(document, ts::LayerTreeModel::DirRole).toString(),
+               QStringLiteral("data/everything"));
+      QCOMPARE(fileBytes(
+                   project.filePath(QStringLiteral("data/everything/doc.kml"))),
+               originalBytes);
+      QVERIFY(QFileInfo::exists(project.filePath(
+          QStringLiteral("data/everything/images/overlay.png"))));
+      // A KMZ is unpacked.
+      QVERIFY2(window.openFile(
+                   QStringLiteral(TS_TEST_DATA_DIR "/kml/archive.kmz"), &error),
+               qPrintable(error));
+      QVERIFY(QFileInfo::exists(
+          project.filePath(QStringLiteral("data/archive/doc.kml"))));
+      QVERIFY(QFileInfo::exists(
+          project.filePath(QStringLiteral("data/archive/files/icon.png"))));
+      // Edited with no step of its own: renaming a place makes the copy
+      // editable, and saving the project writes it.
+      const QModelIndex shapes =
+          childNamed(*model, topRow(model, 1), QStringLiteral("Shapes"));
+      const QModelIndex point =
+          childNamed(*model, shapes, QStringLiteral("A point"));
+      const QString pointId =
+          model->data(point, ts::LayerTreeModel::NodeIdRole).toString();
+      if (window.kmlEntryFeature(pointId) == nullptr) {
+        QFAIL("no feature");
+      }
+      ts::KmlFeature renamed = *window.kmlEntryFeature(pointId);
+      renamed.name = QStringLiteral("Renamed point");
+      QVERIFY(window.setKmlEntryFeature(pointId, renamed, std::nullopt));
+      // Still the same entry, still where it was on disk.
+      QCOMPARE(model->data(topRow(model, 1), ts::LayerTreeModel::NodeIdRole)
+                   .toString(),
+               docId);
+      QVERIFY2(window.saveProject(&error), qPrintable(error));
+      QVERIFY(
+          fileBytes(project.filePath(QStringLiteral("data/everything/doc.kml")))
+              .contains("Renamed point"));
+      // Exported: a copy; the document stays the project's.
+      const QString exported = dir.filePath(QStringLiteral("out.kml"));
+      const QString key = window.ensureKmlEditable(docId);
+      QVERIFY(window.saveKmlDocument(key, exported));
+      QVERIFY(fileBytes(exported).contains("Renamed point"));
+      QCOMPARE(window.kmlEditDocument(key)->filePath(),
+               project.filePath(QStringLiteral("data/everything/doc.kml")));
+      kmlInProjectMoves(&window, docId);
+    }
+    // The file opened is as it was.
+    QCOMPARE(fileBytes(original), originalBytes);
+    QCOMPARE(QFileInfo(original).lastModified(), originalTime);
+    QCOMPARE(QFileInfo(picture).lastModified(), pictureTime);
+    // Opened again, the project shows the edit.
+    ts::MainWindow again;
+    QVERIFY2(again.openProject(projectFile, &error), qPrintable(error));
+    const QModelIndex document = again.layerModel()->indexOfId(docId);
+    QVERIFY(document.isValid());
+    const QModelIndex shapes =
+        childNamed(*again.layerModel(), document, QStringLiteral("Shapes"));
+    QVERIFY(
+        childNamed(*again.layerModel(), shapes, QStringLiteral("Renamed point"))
+            .isValid());
   }
 
   void kmlStaysTogether()
@@ -4666,8 +4804,8 @@ private slots:
     ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();
     QVERIFY(dock != nullptr);
     QMenu* menu = dock->contextMenu(model->index(0, 0, document));
-    QVERIFY(menu != nullptr && menu->findChild<QAction*>(
-                                   QStringLiteral("saveKmlAction")) != nullptr);
+    QVERIFY(menu != nullptr && menu->findChild<QAction*>(QStringLiteral(
+                                   "exportKmlNodeAction")) != nullptr);
     kmlSavingShapes(window, out);
   }
 
@@ -4992,7 +5130,8 @@ private slots:
     }
     QVERIFY(!window.setKmlEntryFeature(alphaId, *alpha, std::nullopt));
     menu = dock->contextMenu(model->indexOfId(alphaId));
-    QVERIFY(menu->findChild<QAction*>(QStringLiteral("editKmlNodeAction")) !=
+    // Editing needs no step of its own: there is no Edit This Document.
+    QVERIFY(menu->findChild<QAction*>(QStringLiteral("editKmlNodeAction")) ==
             nullptr);
 
     // A new name: the document becomes the editable copy, the entry is
@@ -5386,13 +5525,13 @@ private slots:
     ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();
     QVERIFY(dock != nullptr);
     QMenu* menu = dock->contextMenu(topRow(model, 0));
-    QVERIFY(menu != nullptr && menu->findChild<QAction*>(QStringLiteral(
-                                   "editKmlNodeAction")) != nullptr);
-    const QString key = window.editKmlDocument(rootId);
+    QVERIFY(menu == nullptr || menu->findChild<QAction*>(QStringLiteral(
+                                   "editKmlNodeAction")) == nullptr);
+    const QString key = window.ensureKmlEditable(rootId);
     QVERIFY(!key.isEmpty());
     ts::KmlEditDocument* document = window.kmlEditDocument(key);
     QCOMPARE(document->filePath(), path);
-    QCOMPARE(window.editKmlDocument(
+    QCOMPARE(window.ensureKmlEditable(
                  model->data(topRow(model, 0), ts::LayerTreeModel::NodeIdRole)
                      .toString()),
              key);

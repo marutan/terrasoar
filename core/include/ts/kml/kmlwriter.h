@@ -60,6 +60,19 @@ bool writeKmlFile(const KmlDocument& document, const QString& path,
                   QString* errorString, QStringList* missing = nullptr);
 
 /**
+ * Writes @p document into the folder @p dir (made if missing) as a KMZ
+ * holds it, unpacked: `doc.kml`, and the local icons and pictures it uses
+ * beside it (those given by relative address keep it; others go in
+ * `files/` and the document points there), with the copies of projected
+ * pictures in `files/`. Files already there as they are aren't written
+ * again; every file written replaces the old one whole. Returns false and
+ * sets @p errorString if something can't be written; @p missing (if
+ * given) gets the addresses of local files that couldn't be read.
+ */
+bool writeKmlFolder(const KmlDocument& document, const QString& dir,
+                    QString* errorString, QStringList* missing = nullptr);
+
+/**
  * Returns the element of @p feature in @p slot as Terra Soar writes it
  * (KmlSourcePart::slot; the @p ordinal-th for repeated ones), or empty if
  * it has none. For telling whether an element read has changed.

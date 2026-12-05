@@ -25,6 +25,12 @@ All notable changes to Terra Soar. The format follows
 - The project's `data` folder follows the list's folders: renaming a
   folder, or moving it or a layer to another folder, renames or moves its
   data too. A folder's **Save as Project…** makes a new project of it.
+- KML and KMZ files opened in a project are copied into it (a folder
+  of their own in `data`, the KMZ unpacked) and edited there; the file
+  you opened never changes. There is no **Edit This Document** any more:
+  just change a document. **Save KML Document** and **Save KML Document
+  As…** are now **Export KML or KMZ…**. Removing a document's entry
+  moves its folder to the project's trash.
 - A KML file's entry has a pin and a grey **KML** after its name. Nothing
   else can go inside a KML file: with one of its entries selected, new
   layers, folders, KML files, satellites, ships and aircraft go just

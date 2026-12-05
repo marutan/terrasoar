@@ -28,6 +28,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -248,17 +249,29 @@ public:
                                              QString* errorString) const;
 
   /**
-   * Starts a new KML document to draw in, at the top of the layer tree;
+   * Starts a new KML document to draw in, where the user is in the layer
+   * tree (in a project: in a folder of its own there, written at once);
    * returns its key (KmlEditDocument::key()).
    */
   QString newKmlDocument();
 
   /**
    * Makes the KML document holding the layer tree's entry @p nodeId
-   * editable (read again with its text kept); returns its key, empty if
-   * it isn't KML or can't be read. One already editable keeps its key.
+   * editable (read again with its text kept), its entries made again in
+   * place (expanded, selected and faded as they were); returns its key,
+   * empty if it isn't KML or can't be read. One already editable keeps its
+   * key. Every edit does this first: the user never needs to.
    */
-  QString editKmlDocument(const QString& nodeId);
+  QString ensureKmlEditable(const QString& nodeId);
+
+  /**
+   * Returns the document edits go into: the selected entry's (made
+   * editable), else the one edited last, else a new one.
+   */
+  QString editableKmlDocument();
+
+  /** Returns true if the KML file @p path is in the open project. */
+  bool isProjectKml(const QString& path) const;
 
   /** Returns the document being edited with @p key, or null. */
   KmlEditDocument* kmlEditDocument(const QString& key) const;
@@ -323,11 +336,18 @@ public:
    * Gives the element of layer tree entry @p nodeId the properties
    * @p feature (and @p shared its shared style's values), as Properties…
    * in the entry's menu does. A document opened as it is becomes the
-   * editable copy first (as Edit This Document), but only if something
+   * editable copy first (ensureKmlEditable()), but only if something
    * changes. Returns false if nothing changed or it can't be changed.
    */
   bool setKmlEntryFeature(const QString& nodeId, const KmlFeature& feature,
                           const std::optional<KmlStyle>& shared);
+
+  /**
+   * The KML feature @p nodeId's entry shows, if it is one Properties can
+   * change: a placemark or ground overlay of an opened document's own
+   * file (not one a network link fetched).
+   */
+  const KmlFeature* kmlEntryFeature(const QString& nodeId) const;
 
   /** Undoes the active document's last change. */
   bool undoKml();
@@ -752,7 +772,22 @@ private:
   void showKmlEntryProperties(const QString& nodeId);
   /** The view as a KML view, for the Properties dialog's View tab. */
   KmlView currentKmlView() const;
-  bool saveKmlActive(bool as);
+  /**
+   * KML → Export KML or KMZ…: the selected document (else the one edited
+   * last) written to a file the user chooses.
+   */
+  bool exportKmlActive();
+  /** The entry of the KML document the selected entry is in, or invalid. */
+  QModelIndex selectedKmlRoot() const;
+  /** @p path relative to the project if it is the project's KML, else as is. */
+  QString projectKmlPath(const QString& path) const;
+  /**
+   * Writes the project's own KML documents that changed, each to its
+   * folder; false and @p errorString if one couldn't be.
+   */
+  bool flushKmlDocuments(QString* errorString);
+  /** Data moved in the project from @p from to @p to (relative paths). */
+  void kmlDataMoved(const QString& from, const QString& to);
   void kmlNodesMoved();
   QJsonArray kmlProjectEntries();
   void openKmlProjectEntries(const QJsonArray& entries);
@@ -840,6 +875,20 @@ private:
   static bool hasLabelLayers(const LayerStack& stack);
   QImage tintedIcon(const QString& where, const QColor& tint,
                     bool pushpin = true);
+  /**
+   * Runs @p work on another thread while the window keeps going (a busy
+   * dialog saying @p text if it takes a while); returns what it does.
+   */
+  bool runBusy(const QString& text, const std::function<bool(QString*)>& work,
+               QString* errorString);
+  /**
+   * Copies the KML or KMZ file @p path into the project, in a folder of
+   * its own in the folder of @p parent (`doc.kml` and the files it uses).
+   * Returns that folder, relative to the project folder.
+   */
+  std::optional<QString> importKml(const QString& path,
+                                   const QModelIndex& parent,
+                                   QString* errorString);
   std::shared_ptr<const KmlDocument> readKmlInBackground(const QString& path,
                                                          QString* errorString);
   void addKmlChildren(const KmlDocument& document, const KmlFeature& container,
@@ -859,12 +908,6 @@ private:
    * for its kind (a placemark's for its geometry).
    */
   static QString kmlEntryName(const KmlFeature& feature);
-  /**
-   * The KML feature @p nodeId's entry shows, if it is one Properties can
-   * change: a placemark or ground overlay of an opened document's own
-   * file (not one a network link fetched).
-   */
-  const KmlFeature* kmlEntryFeature(const QString& nodeId) const;
   /** A KML entry chosen in the layer tree: its element is selected. */
   void kmlEntryChosen(const QModelIndex& index);
   void addKmlLink(const KmlDocument& document, const KmlFeature& link,
@@ -1034,7 +1077,6 @@ private:
   std::optional<KmlDocument> m_kmlClipboard;
   QMenu* m_kmlMenu = nullptr;
   QAction* m_newKmlAction = nullptr;
-  QAction* m_editKmlAction = nullptr;
   QAction* m_addPlacemarkAction = nullptr;
   QAction* m_addPathAction = nullptr;
   QAction* m_addPolygonAction = nullptr;
@@ -1048,8 +1090,7 @@ private:
   QAction* m_kmlDeleteAction = nullptr;
   QAction* m_kmlUndoAction = nullptr;
   QAction* m_kmlRedoAction = nullptr;
-  QAction* m_kmlSaveAction = nullptr;
-  QAction* m_kmlSaveAsAction = nullptr;
+  QAction* m_kmlExportAction = nullptr;
   IconCache* m_icons = nullptr;
   KmlLinks* m_kmlLinks = nullptr;
   /** Waits for the view to stop before checking KML Regions. */

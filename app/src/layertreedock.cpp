@@ -588,7 +588,7 @@ QMenu* LayerTreeDock::contextMenu(const QModelIndex& index)
     m_contextMenu->addSeparator();
   }
   QAction* addFolder = new QAction(tr("Add Folder"), m_contextMenu);
-  addFolder->setObjectName(QStringLiteral("addFolderAction"));
+  addFolder->setObjectName(QStringLiteral("addTreeFolderAction"));
   m_contextActions.emplace_back(addFolder);
   const QPersistentModelIndex at(index);
   connect(addFolder, &QAction::triggered, this, [this, at]() {

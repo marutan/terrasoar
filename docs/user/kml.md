@@ -89,7 +89,15 @@ view, or to see all of it. To rename it, select it and press F2.
 
 ## Saving
 
-- Right-click a KML entry in the Layers panel and choose **Save As KML
+In a project, a KML or KMZ file you open is **copied into the project**
+(a folder of its own in the project's `data` folder, holding the KML as
+`doc.kml` and the icons and pictures it uses), and the project shows and
+edits the copy. The file you opened is never changed. Changes are saved
+with the project, as you go.
+
+To give a document to someone else, or to another program, export it:
+
+- Right-click a KML entry in the Layers panel and choose **Export KML
   or KMZ…**: the whole file for its top entry, or just that folder (or
   picture or link) for an entry inside it. What Terra Soar doesn't show
   or change is saved as it was, so files from other programs lose
@@ -102,11 +110,13 @@ view, or to see all of it. To rename it, select it and press F2.
 
 ## Drawing and editing
 
-**KML → New KML Document** starts a document of your own at the top of
-the Layers panel. To change a file you opened, select it and choose
-**KML → Edit This Document** (or right-click it).
+**KML → New KML Document** starts a document of your own where you are
+in the Layers panel (in a project, it is in the project at once). To
+change a KML file in the project, just change it: there is no step to
+start editing.
 
-Then, from the **KML** menu:
+From the **KML** menu (new things go into the KML document selected in
+the Layers panel, else the one you changed last, else a new one):
 
 - **Add Placemark**: click where it goes.
 - **Add Path**: click each point; double-click (or press Enter) to
@@ -126,8 +136,9 @@ Then, from the **KML** menu:
 - **Add Folder**. New things go into the folder selected in the Layers
   panel.
 
-Click a place, path or area of a document you are editing to select it:
-its points show as small squares.
+Click a place, path or area to select it: its points show as small
+squares. (In a very large file, a click only shows it; select it after
+changing something in the file, or through its Properties….)
 
 - Drag a square to move that point (a placemark moves with its point).
 - Drag one of the small dots between two points to add a point there.
@@ -154,9 +165,8 @@ line width, fill, label size: for it alone, or a **shared** style, which
 changes everything that uses it), its height (on the ground, above the
 ground or above sea level, with walls down to the ground if you like),
 when it shows (always, from a moment on, or during a period) and its own
-data fields. In a file you opened without choosing Edit This Document,
-Properties… shows the same; if you change something, the file is
-switched to editing first, so the change can be undone and saved.
+data fields. If you change something, the change can be undone, and it
+is saved with the project.
 Choosing an entry in the Layers panel selects it, as clicking it on the
 globe does.
 
@@ -165,9 +175,9 @@ you can also paste KML copied in Google Earth. Drag folders, places,
 paths and areas in the Layers panel to move them into other folders.
 **Undo** and **Redo** (Ctrl+Z, Ctrl+Shift+Z) take back any change.
 
-**KML → Save KML Document** saves it to its file (or asks where, for a
-new one); **Save KML Document As…** saves a copy, as KML or as a KMZ with
-its pictures. A picture in another projection is also saved as a copy
+**KML → Export KML or KMZ…** writes the selected document to a file of
+its own, as KML or as a KMZ with its pictures; the project keeps its
+own copy. A picture in another projection is also saved as a copy
 turned into longitude and latitude, which Google Earth, QGIS and other
 programs draw in the same place (in a KMZ, or in a folder beside the KML
 file named after it); Terra Soar keeps using the original. What Terra Soar doesn't change in a file you edit stays as

@@ -56,6 +56,11 @@ class ProjectStore;
  * that fails on disk is undone in the tree (once control returns to the
  * event loop) and failed() says why.
  *
+ * - An entry with data in the project removed from the tree has its data
+ *   moved to the project's trash (ProjectStore::trash()), unless
+ *   setFollowingRemovals(false) says the removal is the program's own
+ *   (an entry made again).
+ *
  * Nothing is done while no store is set, nor for KML features, nor for
  * moves within one folder.
  *
@@ -77,6 +82,13 @@ public:
   void setStore(ProjectStore* store) { m_store = store; }
 
   /**
+   * Sets whether entries removed from the tree take their data to the
+   * trash (the default); off while the program removes entries it makes
+   * again.
+   */
+  void setFollowingRemovals(bool following) { m_followRemovals = following; }
+
+  /**
    * Returns the folder on disk of the tree's folder @p folder (the project
    * entry's is `data`), made now, with those of the folders it is in, if
    * it has none yet. Returns nothing and sets @p errorString on failure,
@@ -86,6 +98,9 @@ public:
                                    QString* errorString);
 
 signals:
+  /** Data is about to move on disk: write what must go with it first. */
+  void aboutToMove();
+
   /** Data at @p from (relative to the project folder) is now at @p to. */
   void pathsMoved(const QString& from, const QString& to);
 
@@ -99,6 +114,11 @@ private:
   void renamed(const QModelIndex& index, const QString& oldName);
   void rowsMoved(const QModelIndex& sourceParent, int32_t start, int32_t end,
                  const QModelIndex& destination, int32_t row);
+  void rowsAboutToBeRemoved(const QModelIndex& parent, int32_t first,
+                            int32_t last);
+  void rowsRemoved();
+  /** Adds the data of @p index and what is below it to m_toTrash. */
+  void collectData(const QModelIndex& index);
   /** Moves @p index's data into the folder @p toParent; false on failure. */
   bool moveData(const QModelIndex& index, const QString& toParent,
                 QString* errorString);
@@ -113,6 +133,10 @@ private:
   ProjectStore* m_store = nullptr;
   /** Set while undoing a change, which isn't followed. */
   bool m_undoing = false;
+  /** Whether removals take data to the trash. */
+  bool m_followRemovals = true;
+  /** Data of the rows being removed, to go to the trash. */
+  QStringList m_toTrash;
 };
 
 } // namespace ts

@@ -2124,23 +2124,76 @@ void MainWindow::openKmlDialog()
   }
 }
 
+std::optional<QString> MainWindow::importKml(const QString& path,
+                                             const QModelIndex& parent,
+                                             QString* errorString)
+{
+  // In the folder of the tree's folder it goes in, a folder of its own:
+  // the document as doc.kml, the files it uses beside it.
+  const std::optional<QString> parentDir =
+      m_folderSync->folderDir(parent, errorString);
+  if (!parentDir) {
+    return std::nullopt;
+  }
+  std::optional<QString> made = m_store->makeFolder(
+      *parentDir, QFileInfo(path).completeBaseName(), errorString);
+  if (!made) {
+    return std::nullopt;
+  }
+  const QString target = m_store->absolutePath(*made);
+  const bool copied = runBusy(
+      tr("Importing %1…").arg(QFileInfo(path).fileName()),
+      [path, target](QString* error) {
+        KmlReadOptions options;
+        options.keepSource = true;
+        const std::optional<KmlDocument> read =
+            readKmlFile(path, error, options);
+        return read && writeKmlFolder(*read, target, error);
+      },
+      errorString);
+  if (!copied) {
+    QDir(target).removeRecursively();
+    return std::nullopt;
+  }
+  return made;
+}
+
 bool MainWindow::openKml(const QString& path, QString* errorString)
 {
   const QString absolute = QFileInfo(path).absoluteFilePath();
-  const std::shared_ptr<const KmlDocument> document =
-      readKmlInBackground(absolute, errorString);
-  if (!document) {
-    return false;
-  }
   // Where the user is, never inside other KML.
   QModelIndex parent;
   int32_t row = 0;
   m_layers->insertionPoint(m_layerDock->currentIndex(), &parent, &row);
+  const QPersistentModelIndex into(parent);
+  // In a project, a copy in the project is shown: the file stays as it is.
+  QString file = absolute;
+  QString dir;
+  if (m_store) {
+    const std::optional<QString> imported =
+        importKml(absolute, into, errorString);
+    if (!imported) {
+      return false;
+    }
+    dir = *imported;
+    file = QDir(m_store->absolutePath(dir)).filePath(QStringLiteral("doc.kml"));
+  }
+  const std::shared_ptr<const KmlDocument> document =
+      readKmlInBackground(file, errorString);
+  if (!document) {
+    if (!dir.isEmpty()) {
+      QDir(m_store->absolutePath(dir)).removeRecursively();
+    }
+    return false;
+  }
   const QModelIndex added =
-      addKmlFeature(*document, document->root, QString(), parent, row);
+      addKmlFeature(*document, document->root, QString(), into, row);
+  if (!dir.isEmpty()) {
+    m_layers->setData(added, dir, LayerTreeModel::DirRole);
+  }
   const QString rootId =
       m_layers->data(added, LayerTreeModel::NodeIdRole).toString();
-  m_kmlRoots[rootId] = absolute;
+  m_kmlRoots[rootId] = file;
   m_kmlOpened[rootId] = document;
   updateKmlActions();
   if (!document->skipped.isEmpty()) {
@@ -2157,40 +2210,53 @@ bool MainWindow::openKml(const QString& path, QString* errorString)
   return true;
 }
 
-std::shared_ptr<const KmlDocument>
-MainWindow::readKmlInBackground(const QString& path, QString* errorString)
+bool MainWindow::runBusy(const QString& text,
+                         const std::function<bool(QString*)>& work,
+                         QString* errorString)
 {
-  // Large files take seconds to read: off the GUI thread, which keeps
-  // drawing, with a busy dialog if it takes a while.
+  // Off the GUI thread, which keeps drawing, with a busy dialog if it
+  // takes a while.
   constexpr int32_t pollMs = 20;
   constexpr int32_t dialogAfterMs = 500;
-  std::future<std::pair<std::shared_ptr<const KmlDocument>, QString>> reading =
-      std::async(std::launch::async, [path]() {
+  std::future<std::pair<bool, QString>> running =
+      std::async(std::launch::async, [work]() {
         QString error;
-        std::shared_ptr<const KmlDocument> document =
-            sharedKmlDocument(path, &error);
-        return std::make_pair(document, error);
+        const bool done = work(&error);
+        return std::make_pair(done, error);
       });
   QElapsedTimer waited;
   waited.start();
   std::unique_ptr<QProgressDialog> busy;
-  while (reading.wait_for(std::chrono::milliseconds(pollMs)) !=
+  while (running.wait_for(std::chrono::milliseconds(pollMs)) !=
          std::future_status::ready) {
     if (!busy && waited.elapsed() > dialogAfterMs) {
-      busy = std::make_unique<QProgressDialog>(
-          tr("Reading %1…").arg(QFileInfo(path).fileName()), QString(), 0, 0,
-          this);
+      busy = std::make_unique<QProgressDialog>(text, QString(), 0, 0, this);
       busy->setWindowModality(Qt::WindowModal);
       busy->setMinimumDuration(0);
       busy->show();
     }
     QCoreApplication::processEvents(QEventLoop::AllEvents, pollMs);
   }
-  std::pair<std::shared_ptr<const KmlDocument>, QString> read = reading.get();
-  if (!read.first && errorString != nullptr) {
-    *errorString = read.second;
+  const std::pair<bool, QString> result = running.get();
+  if (!result.first && errorString != nullptr) {
+    *errorString = result.second;
   }
-  return read.first;
+  return result.first;
+}
+
+std::shared_ptr<const KmlDocument>
+MainWindow::readKmlInBackground(const QString& path, QString* errorString)
+{
+  // Large files take seconds to read.
+  std::shared_ptr<const KmlDocument> document;
+  runBusy(
+      tr("Reading %1…").arg(QFileInfo(path).fileName()),
+      [path, &document](QString* error) {
+        document = sharedKmlDocument(path, error);
+        return document != nullptr;
+      },
+      errorString);
+  return document;
 }
 
 QModelIndex MainWindow::addKmlFeature(const KmlDocument& document,
@@ -2789,22 +2855,15 @@ std::vector<QAction*> MainWindow::nodeActions(const QModelIndex& index,
             [this, id]() { showTileProperties(id); });
     actions.push_back(properties);
   }
-  if (m_kmlNodes.count(id) != 0 && kmlKeyOf(id).isEmpty()) {
-    QAction* edit = new QAction(tr("Edit This Document"), parent);
-    edit->setObjectName(QStringLiteral("editKmlNodeAction"));
-    connect(edit, &QAction::triggered, this,
-            [this, id]() { editKmlDocument(id); });
-    actions.push_back(edit);
-  }
   if (m_kmlNodes.count(id) != 0) {
-    QAction* save = new QAction(tr("Save As KML or KMZ…"), parent);
-    save->setObjectName(QStringLiteral("saveKmlAction"));
+    QAction* save = new QAction(tr("Export KML or KMZ…"), parent);
+    save->setObjectName(QStringLiteral("exportKmlNodeAction"));
     connect(save, &QAction::triggered, this, [this, id]() {
       applyKmlVisibility();
       QString error;
       const std::optional<KmlDocument> document = kmlNodeDocument(id, &error);
       if (!document) {
-        QMessageBox::warning(this, tr("Save As KML or KMZ"), error);
+        QMessageBox::warning(this, tr("Export KML or KMZ"), error);
         return;
       }
       const QString name =
@@ -2812,7 +2871,7 @@ std::vector<QAction*> MainWindow::nodeActions(const QModelIndex& index,
                   !document->root.children.front().name.isEmpty()
               ? document->root.children.front().name
               : QFileInfo(document->path).completeBaseName();
-      saveKmlAs(this, *document, tr("Save As KML or KMZ"),
+      saveKmlAs(this, *document, tr("Export KML or KMZ"),
                 name + QStringLiteral(".kml"));
     });
     actions.push_back(save);
@@ -3794,7 +3853,9 @@ bool MainWindow::saveProject(QString* errorString)
     return false;
   }
   m_autosaver->discard();
-  if (!m_store->save(currentProject(), errorString)) {
+  // The KML documents first: the project file names them.
+  if (!flushKmlDocuments(errorString) ||
+      !m_store->save(currentProject(), errorString)) {
     return false;
   }
   QString error;
@@ -4065,6 +4126,11 @@ void MainWindow::createFolderSync()
   // A move is recorded only by the journal until the project is saved.
   connect(m_folderSync, &ProjectFolderSync::moved, this,
           [this]() { autosave(); });
+  // What moves on disk is as the program has it: KML written first.
+  connect(m_folderSync, &ProjectFolderSync::aboutToMove, this,
+          [this]() { flushKmlDocuments(nullptr); });
+  connect(m_folderSync, &ProjectFolderSync::pathsMoved, this,
+          &MainWindow::kmlDataMoved);
   connect(m_folderSync, &ProjectFolderSync::failed, this,
           [this](const QString& message) {
             QMessageBox* box = new QMessageBox(
