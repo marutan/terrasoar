@@ -561,11 +561,23 @@ bool LayerTreeModel::canMoveInto(const QStringList& ids,
     if (node->projectRoot || node->isAncestorOf(destination)) {
       return false;
     }
-    // Inside a document: only within it. Anything else: never into KML.
-    return node->kml == KmlKind::Feature
-               ? node->kmlDocument() == destinationDocument
-               : destinationDocument == nullptr;
+    // Inside a document: into KML (another document's is a transfer).
+    // Anything else: never into KML.
+    return node->kml == KmlKind::Feature ? destinationDocument != nullptr
+                                         : destinationDocument == nullptr;
   });
+}
+
+bool LayerTreeModel::isTransfer(const QStringList& ids,
+                                const QModelIndex& parent) const
+{
+  const Node* destinationDocument = nodeAt(parent)->kmlDocument();
+  return destinationDocument != nullptr &&
+         std::any_of(ids.begin(), ids.end(), [&](const QString& id) {
+           const QModelIndex source = indexOfId(id);
+           return source.isValid() && nodeAt(source)->kml == KmlKind::Feature &&
+                  nodeAt(source)->kmlDocument() != destinationDocument;
+         });
 }
 
 bool LayerTreeModel::canDropMimeData(const QMimeData* data,
@@ -573,18 +585,25 @@ bool LayerTreeModel::canDropMimeData(const QMimeData* data,
                                      int32_t /*column*/,
                                      const QModelIndex& parent) const
 {
-  if (action != Qt::MoveAction || data == nullptr ||
-      !data->hasFormat(QLatin1String(mimeType))) {
+  if ((action != Qt::MoveAction && action != Qt::CopyAction) ||
+      data == nullptr || !data->hasFormat(QLatin1String(mimeType))) {
     return false;
   }
-  return canMoveInto(QString::fromUtf8(data->data(QLatin1String(mimeType)))
-                         .split(QLatin1Char('\n'), Qt::SkipEmptyParts),
-                     parent);
+  const QStringList ids = QString::fromUtf8(data->data(QLatin1String(mimeType)))
+                              .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+  // Copying is only of KML features into another document.
+  return canMoveInto(ids, parent) &&
+         (action == Qt::MoveAction || isTransfer(ids, parent));
 }
 
 Qt::DropActions LayerTreeModel::supportedDropActions() const
 {
-  return Qt::MoveAction;
+  return Qt::MoveAction | Qt::CopyAction;
+}
+
+Qt::DropActions LayerTreeModel::supportedDragActions() const
+{
+  return Qt::MoveAction | Qt::CopyAction;
 }
 
 QStringList LayerTreeModel::mimeTypes() const
@@ -609,13 +628,16 @@ bool LayerTreeModel::dropMimeData(const QMimeData* data, Qt::DropAction action,
                                   int32_t row, int32_t /*column*/,
                                   const QModelIndex& parent)
 {
-  if (action != Qt::MoveAction || data == nullptr ||
-      !data->hasFormat(QLatin1String(mimeType))) {
+  if (!canDropMimeData(data, action, row, 0, parent)) {
     return false;
   }
   const QStringList ids = QString::fromUtf8(data->data(QLatin1String(mimeType)))
                               .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-  if (!canMoveInto(ids, parent)) {
+  // Features of another document: the documents change, then their
+  // entries (the window does it).
+  if (isTransfer(ids, parent)) {
+    emit kmlTransferRequested(ids, parent, row < 0 ? 0 : row,
+                              action == Qt::CopyAction);
     return false;
   }
   // Dropped on a collection itself (row −1): to its top.

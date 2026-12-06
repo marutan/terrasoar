@@ -36,6 +36,9 @@ All notable changes to Terra Soar. The format follows
   in the background; larger than 1 GB, Link is suggested). **Open KML or
   KMZ…**, **Add Imagery File…** and **Add Elevation File…** are now
   **Import…**. Data in the project is saved relative to its folder.
+- Places, paths, areas, overlays and folders can be dragged from one KML
+  file into another in the Layers panel (Ctrl copies them), with their
+  styles and pictures; Undo takes back the change in both files.
 - A KML file's entry has a pin and a grey **KML** after its name. Nothing
   else can go inside a KML file: with one of its entries selected, new
   layers, folders, KML files, satellites, ships and aircraft go just

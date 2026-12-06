@@ -37,6 +37,7 @@
 #include <cpl_conv.h>
 
 #include "ts/base/replacefile.h"
+#include "ts/kml/kmledit.h"
 #include "ts/kml/kmloverlays.h"
 #include "ts/kml/kmlreader.h"
 
@@ -1611,6 +1612,74 @@ const KmlFeature* featureAtPath(const KmlDocument& document,
   return feature;
 }
 
+/**
+ * Gives the styles and style maps whose ids @p into has already new ids;
+ * returns old id → new id.
+ */
+std::map<QString, QString> renameTakenStyles(const KmlDocument& into,
+                                             std::vector<KmlStyle>& styles,
+                                             std::vector<KmlStyleMap>& maps)
+{
+  std::map<QString, QString> renamed;
+  const std::function<bool(const QString&)> taken = [&into](const QString& id) {
+    return into.findStyle(id) != nullptr || into.findStyleMap(id) != nullptr;
+  };
+  const std::function<QString(const QString&)> freeId = [&](const QString& id) {
+    QString candidate = id;
+    for (int32_t n = 2;
+         taken(candidate) ||
+         std::any_of(renamed.begin(), renamed.end(),
+                     [&](const std::pair<const QString, QString>& r) {
+                       return r.second == candidate;
+                     });
+         ++n) {
+      candidate = QStringLiteral("%1-%2").arg(id).arg(n);
+    }
+    return candidate;
+  };
+  for (KmlStyle& style : styles) {
+    if (taken(style.id)) {
+      style.id = renamed[style.id] = freeId(style.id);
+    }
+  }
+  for (KmlStyleMap& map : maps) {
+    if (taken(map.id)) {
+      map.id = renamed[map.id] = freeId(map.id);
+    }
+  }
+  return renamed;
+}
+
+/** Points the style URLs of @p feature and @p maps at the @p renamed ids. */
+void followRenamedStyles(const std::map<QString, QString>& renamed,
+                         KmlFeature& feature, std::vector<KmlStyleMap>& maps)
+{
+  const std::function<void(QString&)> follow = [&renamed](QString& url) {
+    if (url.startsWith(QLatin1Char('#'))) {
+      const std::map<QString, QString>::const_iterator found =
+          renamed.find(url.mid(1));
+      if (found != renamed.end()) {
+        url = QLatin1Char('#') + found->second;
+      }
+    }
+  };
+  const std::function<void(KmlFeature&)> followAll = [&](KmlFeature& f) {
+    follow(f.styleUrl);
+    if (f.styleMap) {
+      follow(f.styleMap->normalUrl);
+      follow(f.styleMap->highlightUrl);
+    }
+    for (KmlFeature& child : f.children) {
+      followAll(child);
+    }
+  };
+  followAll(feature);
+  for (KmlStyleMap& map : maps) {
+    follow(map.normalUrl);
+    follow(map.highlightUrl);
+  }
+}
+
 } // namespace
 
 KmlDocument kmlExtract(const KmlDocument& document, const QString& featurePath)
@@ -1641,6 +1710,44 @@ KmlDocument kmlExtract(const KmlDocument& document, const QString& featurePath)
   }
   extracted.root.children.push_back(std::move(copy));
   return extracted;
+}
+
+// The documents and paths, as named.
+// NOLINTBEGIN(bugprone-easily-swappable-parameters)
+QString
+kmlCopyFeatureInto(const KmlDocument& from, const QString& featurePath,
+                   KmlDocument& into, const QString& folder, int32_t row,
+                   const std::function<QString(const QString& where)>& relocate)
+// NOLINTEND(bugprone-easily-swappable-parameters)
+{
+  const KmlDocument extracted = kmlExtract(from, featurePath);
+  if (extracted.root.children.empty()) {
+    return QString();
+  }
+  KmlFeature feature = kmlWithoutSource(extracted.root.children.front());
+  std::vector<KmlStyle> styles = extracted.root.styles;
+  std::vector<KmlStyleMap> maps = extracted.root.styleMaps;
+  followRenamedStyles(renameTakenStyles(into, styles, maps), feature, maps);
+  // Local files: where the target can use them.
+  collectHrefs(feature, [&](QString& href) {
+    const QString trimmed = href.trimmed();
+    if (trimmed.isEmpty() || isWeb(trimmed)) {
+      return;
+    }
+    const QString where = resolveKmlHref(from, trimmed);
+    const QString moved = relocate ? relocate(where) : where;
+    if (!moved.isEmpty()) {
+      href = moved;
+    }
+  });
+  const QString added = kmlInsertFeature(into, folder, std::move(feature), row);
+  if (!added.isEmpty() && into.root.kind == KmlFeature::Kind::Document) {
+    std::move(styles.begin(), styles.end(),
+              std::back_inserter(into.root.styles));
+    std::move(maps.begin(), maps.end(),
+              std::back_inserter(into.root.styleMaps));
+  }
+  return added;
 }
 
 KmlDocument

@@ -172,7 +172,9 @@ globe does.
 
 **Cut**, **Copy**, **Paste** and **Delete** work on the selected thing;
 you can also paste KML copied in Google Earth. Drag folders, places,
-paths and areas in the Layers panel to move them into other folders.
+paths and areas in the Layers panel to move them into other folders, of
+the same file or another KML file; hold Ctrl as you drop to copy them
+instead. Their styles and pictures go with them.
 **Undo** and **Redo** (Ctrl+Z, Ctrl+Shift+Z) take back any change.
 
 **KML → Export KML or KMZ…** writes the selected document to a file of

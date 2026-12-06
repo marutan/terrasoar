@@ -802,9 +802,10 @@ void KmlEditDocument::setSaved(const QString& filePath)
 }
 
 bool KmlEditDocument::edit(const QString& description,
-                           const std::function<bool(KmlDocument&)>& change)
+                           const std::function<bool(KmlDocument&)>& change,
+                           int64_t group)
 {
-  Step before{description, m_document, m_revision};
+  Step before{description, m_document, m_revision, group};
   if (!change(m_document)) {
     m_document = std::move(before.document);
     return false;
@@ -850,7 +851,7 @@ bool KmlEditDocument::undo()
   }
   Step step = std::move(m_undo.back());
   m_undo.pop_back();
-  m_redo.push_back(Step{step.description, m_document, m_revision});
+  m_redo.push_back(Step{step.description, m_document, m_revision, step.group});
   m_document = std::move(step.document);
   m_revision = step.revision;
   publish();
@@ -864,7 +865,7 @@ bool KmlEditDocument::redo()
   }
   Step step = std::move(m_redo.back());
   m_redo.pop_back();
-  m_undo.push_back(Step{step.description, m_document, m_revision});
+  m_undo.push_back(Step{step.description, m_document, m_revision, step.group});
   m_document = std::move(step.document);
   m_revision = step.revision;
   publish();

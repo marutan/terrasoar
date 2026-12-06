@@ -55,6 +55,7 @@
 #include "layertreedock.h"
 #include "mainwindow.h"
 #include "pictureprojection.h"
+#include "ts/base/replacefile.h"
 #include "ts/kml/kmlfeatureprovider.h"
 #include "ts/kml/kmloverlays.h"
 #include "ts/kml/kmlreader.h"
@@ -306,6 +307,18 @@ void MainWindow::createKmlEditing()
   }
   connect(m_layers, &QAbstractItemModel::rowsMoved, this,
           &MainWindow::kmlNodesMoved);
+  // Features dropped into another document: moved there (or copied).
+  connect(m_layers, &LayerTreeModel::kmlTransferRequested, this,
+          [this](const QStringList& ids, const QModelIndex& parent, int32_t row,
+                 bool copy) {
+            const QPersistentModelIndex into(parent);
+            // After the drop is over: the entries are made again.
+            QTimer::singleShot(0, this, [this, ids, into, row, copy]() {
+              if (into.isValid()) {
+                transferKmlFeatures(ids, into, row, copy);
+              }
+            });
+          });
   updateKmlActions();
 }
 
@@ -927,24 +940,199 @@ bool MainWindow::setKmlFeature(const QString& key, const QString& path,
 
 bool MainWindow::undoKml()
 {
-  const QString key = activeKmlDocument();
-  KmlEditDocument* document = kmlEditDocument(key);
-  if (document == nullptr || !document->undo()) {
-    return false;
-  }
-  refreshKmlDocument(key);
-  return true;
+  return undoOrRedoKml(true);
 }
 
 bool MainWindow::redoKml()
 {
+  return undoOrRedoKml(false);
+}
+
+bool MainWindow::undoOrRedoKml(bool undo)
+{
   const QString key = activeKmlDocument();
   KmlEditDocument* document = kmlEditDocument(key);
-  if (document == nullptr || !document->redo()) {
+  if (document == nullptr) {
     return false;
   }
-  refreshKmlDocument(key);
+  // A change made in several documents at once (a feature moved from one
+  // to another) is undone, or redone, in all of them.
+  const int64_t group = undo ? document->undoGroup() : document->redoGroup();
+  if (!(undo ? document->undo() : document->redo())) {
+    return false;
+  }
+  std::set<QString> touched{key};
+  for (const std::pair<const QString, std::unique_ptr<KmlEditDocument>>& other :
+       m_kmlEdits) {
+    KmlEditDocument& edited = *other.second;
+    if (group != 0 && other.first != key &&
+        (undo ? edited.undoGroup() : edited.redoGroup()) == group &&
+        (undo ? edited.undo() : edited.redo())) {
+      touched.insert(other.first);
+    }
+  }
+  for (const QString& changed : touched) {
+    refreshKmlDocument(changed);
+  }
   return true;
+}
+
+void MainWindow::transferKmlFeatures(const QStringList& ids,
+                                     const QModelIndex& parent, int32_t row,
+                                     bool copy)
+{
+  // What goes where, found before anything changes (making a document
+  // editable makes its entries again).
+  const QString parentId =
+      m_layers->data(parent, LayerTreeModel::NodeIdRole).toString();
+  const QString targetRootId =
+      m_layers->data(m_layers->kmlDocument(parent), LayerTreeModel::NodeIdRole)
+          .toString();
+  if (m_kmlRoots.count(targetRootId) == 0 || m_kmlNodes.count(parentId) == 0 ||
+      m_kmlNodes.at(parentId).first != m_kmlRoots.at(targetRootId)) {
+    return; // not a document's own folder (one a link fetched, say)
+  }
+  const QString folder = m_kmlNodes.at(parentId).second;
+  const std::vector<std::pair<QString, QString>> moving =
+      kmlFeaturesFromOthers(ids, targetRootId);
+  const QString targetKey = ensureKmlEditable(targetRootId);
+  KmlEditDocument* target = kmlEditDocument(targetKey);
+  if (moving.empty() || target == nullptr) {
+    return;
+  }
+  std::map<QString, std::vector<QString>> fromKeys; // key → paths
+  for (const std::pair<QString, QString>& m : moving) {
+    const QString key = ensureKmlEditable(m.first);
+    if (!key.isEmpty()) {
+      fromKeys[key].push_back(m.second);
+    }
+  }
+  // Files the features use go where the target can use them: into its
+  // folder in the project.
+  const QString targetDir = isProjectKml(target->filePath())
+                                ? QFileInfo(target->filePath()).absolutePath()
+                                : QString();
+  const std::function<QString(const QString&)> relocate =
+      [&targetDir](const QString& where) {
+        return relocatedKmlFile(where, targetDir);
+      };
+  const int64_t group = ++m_kmlEditGroup;
+  QStringList added;
+  int32_t at = row;
+  target->edit(
+      copy ? tr("Copy") : tr("Move"),
+      [&](KmlDocument& into) {
+        for (const std::pair<const QString, std::vector<QString>>& from :
+             fromKeys) {
+          const KmlDocument& source = kmlEditDocument(from.first)->document();
+          for (const QString& path : from.second) {
+            const QString put =
+                kmlCopyFeatureInto(source, path, into, folder, at, relocate);
+            if (!put.isEmpty()) {
+              added << put;
+              ++at;
+            }
+          }
+        }
+        return !added.isEmpty();
+      },
+      group);
+  if (added.isEmpty()) {
+    return;
+  }
+  if (!copy) {
+    takeKmlFeatures(fromKeys, group);
+  }
+  refreshKmlDocument(targetKey);
+  m_kmlActive = targetKey;
+  selectKmlFeature(targetKey, added.front());
+  updateKmlActions();
+}
+
+std::vector<std::pair<QString, QString>>
+MainWindow::kmlFeaturesFromOthers(const QStringList& ids,
+                                  const QString& targetRootId) const
+{
+  std::vector<std::pair<QString, QString>> found;
+  for (const QString& id : ids) {
+    const QModelIndex index = m_layers->indexOfId(id);
+    const QString rootId =
+        m_layers->data(m_layers->kmlDocument(index), LayerTreeModel::NodeIdRole)
+            .toString();
+    // A document's own placemarks, overlays and folders; not its Places
+    // entries, nor what a link fetched, nor what is already there.
+    const bool own =
+        m_kmlNodes.count(id) != 0 && m_kmlRoots.count(rootId) != 0 &&
+        m_kmlNodes.at(id).first == m_kmlRoots.at(rootId) &&
+        (kmlEntryFeature(id) != nullptr ||
+         m_layers->data(index, LayerTreeModel::IsCollectionRole).toBool());
+    if (own && rootId != targetRootId) {
+      found.emplace_back(rootId, m_kmlNodes.at(id).second);
+    }
+  }
+  return found;
+}
+
+void MainWindow::takeKmlFeatures(
+    std::map<QString, std::vector<QString>>& fromKeys, int64_t group)
+{
+  for (std::pair<const QString, std::vector<QString>>& from : fromKeys) {
+    // The last first, so that the paths of the others stay right.
+    std::sort(from.second.begin(), from.second.end(), kmlPathAfter);
+    kmlEditDocument(from.first)
+        ->edit(
+            tr("Move"),
+            [&from](KmlDocument& changed) {
+              bool taken = false;
+              for (const QString& path : from.second) {
+                taken = kmlTakeFeature(changed, path).has_value() || taken;
+              }
+              return taken;
+            },
+            group);
+    refreshKmlDocument(from.first);
+  }
+}
+
+QString MainWindow::relocatedKmlFile(const QString& where,
+                                     const QString& targetDir)
+{
+  if (targetDir.isEmpty()) {
+    // Not in a project: an address the target can read, unless inside a
+    // KMZ (kept as it was).
+    return where.startsWith(QLatin1String("/vsizip/")) ? QString() : where;
+  }
+  // Already in the target's folder: relative to it.
+  QString inside = QDir(targetDir).relativeFilePath(where);
+  if (!inside.startsWith(QLatin1String("..")) && QFileInfo::exists(where)) {
+    return inside;
+  }
+  const QByteArray bytes = readKmlLocalFile(where);
+  if (bytes.isEmpty()) {
+    return QString();
+  }
+  const QString files = QDir(targetDir).filePath(QStringLiteral("files"));
+  QDir().mkpath(files);
+  const QString name =
+      ProjectStore::freeName(files, QFileInfo(where).fileName(), false);
+  QString error;
+  if (!replaceFile(QDir(files).filePath(name), bytes, &error)) {
+    return QString();
+  }
+  return QStringLiteral("files/") + name;
+}
+
+bool MainWindow::kmlPathAfter(const QString& a, const QString& b)
+{
+  // Child indices compared as numbers, deeper after.
+  const QStringList x = a.split(QLatin1Char('.'));
+  const QStringList y = b.split(QLatin1Char('.'));
+  for (int32_t i = 0; i < std::min(x.size(), y.size()); ++i) {
+    if (x.at(i).toInt() != y.at(i).toInt()) {
+      return x.at(i).toInt() > y.at(i).toInt();
+    }
+  }
+  return x.size() > y.size();
 }
 
 bool MainWindow::copyKml()

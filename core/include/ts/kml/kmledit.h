@@ -220,9 +220,12 @@ public:
   /**
    * Makes the change @p change (described by @p description for Undo and
    * Redo); returns false, keeping nothing, if @p change returns false.
+   * Changes of several documents made as one (a feature moved from one to
+   * another) share a @p group other than 0: undoing or redoing one of them
+   * should undo or redo the others (see undoGroup()).
    */
   bool edit(const QString& description,
-            const std::function<bool(KmlDocument&)>& change);
+            const std::function<bool(KmlDocument&)>& change, int64_t group = 0);
 
   /**
    * Changes the document without an undo step (things that aren't edits:
@@ -235,6 +238,12 @@ public:
 
   /** Returns true if there is an undone change to redo. */
   bool canRedo() const { return !m_redo.empty(); }
+
+  /** Returns the group of the change Undo would undo (0 for none). */
+  int64_t undoGroup() const { return m_undo.empty() ? 0 : m_undo.back().group; }
+
+  /** Returns the group of the change Redo would redo (0 for none). */
+  int64_t redoGroup() const { return m_redo.empty() ? 0 : m_redo.back().group; }
 
   /** Returns the description of the change Undo would undo. */
   QString undoText() const;
@@ -256,6 +265,7 @@ private:
     QString description;
     KmlDocument document;
     int64_t revision = 0;
+    int64_t group = 0;
   };
 
   void publish();

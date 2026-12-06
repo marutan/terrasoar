@@ -3945,6 +3945,10 @@ Licence: %2. Credited as "%3" while the layer is shown.</translation>
             <source>Being copied into the project: %1 %</source>
             <translation>Being copied into the project: %1 %</translation>
         </message>
+        <message>
+            <source>Copy</source>
+            <translation>Copy</translation>
+        </message>
     </context>
     <context>
         <name>ts::NavigationOverlay</name>

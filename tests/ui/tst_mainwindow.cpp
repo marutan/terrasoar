@@ -53,6 +53,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMetaEnum>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QNetworkProxy>
 #include <QPainter>
@@ -2276,6 +2277,90 @@ private slots:
     QCOMPARE(layerPathOf(*again.layerModel(), copiedId),
              QDir(QFileInfo(projectFile).absolutePath())
                  .filePath(QStringLiteral("data/stations.tle")));
+  }
+
+  void kmlBetweenDocuments()
+  {
+    if (!ts::GlobeView::isOpenGlAvailable()) {
+      QSKIP("No OpenGL view on this platform.");
+    }
+    // A place dragged from one document into another moves there, with
+    // its style; Ctrl copies it; Undo in either takes back both changes.
+    QTemporaryDir dir;
+    ts::MainWindow window;
+    QString error;
+    QVERIFY2(window.newProject(dir.path(), QStringLiteral("Two"), &error),
+             qPrintable(error));
+    ts::LayerTreeModel* model = window.layerModel();
+    const QString file = QStringLiteral(TS_TEST_DATA_DIR "/kml/everything.kml");
+    QVERIFY2(window.openFile(file, &error), qPrintable(error));
+    window.findChild<ts::LayerTreeDock*>()->setCurrentIndex(QModelIndex());
+    QVERIFY2(window.openFile(file, &error), qPrintable(error));
+    // Two copies of the same file: rows 0 (b) and 1 (a).
+    const QString bId =
+        model->data(topRow(model, 0), ts::LayerTreeModel::NodeIdRole)
+            .toString();
+    const QString aId =
+        model->data(topRow(model, 1), ts::LayerTreeModel::NodeIdRole)
+            .toString();
+    const std::function<QModelIndex(const QString&)> shapesOf =
+        [&](const QString& rootId) {
+          return childNamed(*model, model->indexOfId(rootId),
+                            QStringLiteral("Shapes"));
+        };
+    const std::function<QModelIndex(const QString&)> pointIn =
+        [&](const QString& rootId) {
+          return childNamed(*model, shapesOf(rootId),
+                            QStringLiteral("A point"));
+        };
+    // What, then where, as in a drag.
+    // NOLINTBEGIN(bugprone-easily-swappable-parameters)
+    const std::function<void(const QModelIndex&, const QModelIndex&,
+                             Qt::DropAction)>
+        drop = [&](const QModelIndex& what, const QModelIndex& into,
+                   Qt::DropAction action) {
+          const std::unique_ptr<QMimeData> data(model->mimeData({what}));
+          QVERIFY(model->canDropMimeData(data.get(), action, 0, 0, into));
+          model->dropMimeData(data.get(), action, 0, 0, into);
+          QCoreApplication::processEvents();
+        };
+    // NOLINTEND(bugprone-easily-swappable-parameters)
+    const int32_t shapesInB = model->rowCount(shapesOf(bId));
+    // Moved: out of a, into b's root.
+    drop(pointIn(aId), model->indexOfId(bId), Qt::MoveAction);
+    QVERIFY(!pointIn(aId).isValid());
+    QVERIFY(childNamed(*model, model->indexOfId(bId), QStringLiteral("A point"))
+                .isValid());
+    QCOMPARE(model->rowCount(shapesOf(bId)), shapesInB);
+    // Undone in one: both back.
+    QVERIFY(window.undoKml());
+    QVERIFY(pointIn(aId).isValid());
+    QVERIFY(
+        !childNamed(*model, model->indexOfId(bId), QStringLiteral("A point"))
+             .isValid());
+    QVERIFY(window.redoKml());
+    QVERIFY(!pointIn(aId).isValid());
+    // Copied (Ctrl): b keeps it, a has it again.
+    drop(childNamed(*model, model->indexOfId(bId), QStringLiteral("A point")),
+         shapesOf(aId), Qt::CopyAction);
+    QVERIFY(pointIn(aId).isValid());
+    QVERIFY(childNamed(*model, model->indexOfId(bId), QStringLiteral("A point"))
+                .isValid());
+    // Both written when the project is saved.
+    QVERIFY2(window.saveProject(&error), qPrintable(error));
+    const QDir project(window.projectStore()->projectDir());
+    QVERIFY(
+        fileBytes(project.filePath(QStringLiteral("data/everything/doc.kml")))
+            .contains("A point"));
+    QVERIFY(fileBytes(
+                project.filePath(QStringLiteral("data/everything (2)/doc.kml")))
+                .contains("A point"));
+    // Not into a folder outside KML.
+    const QPersistentModelIndex folder =
+        model->addCollection(QStringLiteral("Plain"), model->projectRoot(), 0);
+    const std::unique_ptr<QMimeData> data(
+        model->mimeData({QModelIndex(pointIn(aId))}));
+    QVERIFY(!model->canDropMimeData(data.get(), Qt::MoveAction, 0, 0, folder));
   }
 
   void kmlStaysTogether()

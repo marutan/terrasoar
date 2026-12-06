@@ -200,7 +200,9 @@ LayerTreeDock::LayerTreeDock(LayerTreeModel* model, QWidget* parent)
   // Every row is one line: positions are worked out, not measured row by
   // row (a file of 90,000 places switched took 20 seconds without it).
   m_view->setUniformRowHeights(true);
-  m_view->setDragDropMode(QAbstractItemView::InternalMove);
+  // Drag and drop within the tree (Ctrl copies KML features into another
+  // document; the model refuses other copies).
+  m_view->setDragDropMode(QAbstractItemView::DragDrop);
   m_view->setDefaultDropAction(Qt::MoveAction);
   m_view->setSelectionMode(QAbstractItemView::SingleSelection);
   m_view->setEditTriggers(QAbstractItemView::DoubleClicked |
