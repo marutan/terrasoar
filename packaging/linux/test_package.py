@@ -76,11 +76,20 @@ def test_appimage(path, home, env):
     if result.returncode != 0:
         return [f"exit code {result.returncode}"]
     problems = check_state(report)
-    # An AppImage is removed by deleting it; it installs nothing else.
+    # An AppImage is removed by deleting it; it installs nothing else. The
+    # default project (Documents/TerraSoar) is the user's own data.
     for name in os.listdir(home):
         if name not in (".cache", ".local", ".config", "measure.json",
-                        "no-proj-data"):
+                        "no-proj-data", "Documents"):
             problems.append(f"unexpected file in HOME: {name}")
+    documents = os.path.join(home, "Documents")
+    if os.path.isdir(documents):
+        if os.listdir(documents) != ["TerraSoar"]:
+            problems.append("unexpected files in Documents: "
+                            f"{sorted(os.listdir(documents))}")
+        elif not os.path.isdir(os.path.join(documents, "TerraSoar",
+                                            "default")):
+            problems.append("no default project in Documents/TerraSoar")
     return problems
 
 

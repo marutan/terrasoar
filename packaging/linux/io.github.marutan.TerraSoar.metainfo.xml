@@ -79,6 +79,17 @@
     <category>Geography</category>
   </categories>
   <releases>
+    <release version="0.0.10" date="2026-12-06">
+      <description>
+        <p>Projects are now folders that hold their own data, saved as you
+        go, with earlier versions kept to restore. KML files are copied into
+        the project and edited there; imagery, elevation, satellite, ADS-B
+        and AIS files are copied in or linked, as you choose. The project's
+        folders follow the layer list, and places, paths and folders can be
+        dragged from one KML file into another. Projects from 0.0.9 and
+        earlier can no longer be opened.</p>
+      </description>
+    </release>
     <release version="0.0.9" date="2026-12-04">
       <description>
         <p>Imagery and terrain layers have Properties… in the layer list:
