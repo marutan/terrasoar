@@ -7,6 +7,14 @@ All notable changes to Terra Soar. The format follows
 
 ## [Unreleased]
 
+## [0.0.10] – 2026-12-06
+
+### Added
+
+- Places, paths, areas, overlays and folders can be dragged from one KML
+  file into another in the Layers panel (Ctrl copies them), with their
+  styles and pictures; Undo takes back the change in both files.
+
 ### Changed
 
 - Projects are now folders that hold their own data (format version 3).
@@ -36,9 +44,6 @@ All notable changes to Terra Soar. The format follows
   in the background; larger than 1 GB, Link is suggested). **Open KML or
   KMZ…**, **Add Imagery File…** and **Add Elevation File…** are now
   **Import…**. Data in the project is saved relative to its folder.
-- Places, paths, areas, overlays and folders can be dragged from one KML
-  file into another in the Layers panel (Ctrl copies them), with their
-  styles and pictures; Undo takes back the change in both files.
 - A KML file's entry has a pin and a grey **KML** after its name. Nothing
   else can go inside a KML file: with one of its entries selected, new
   layers, folders, KML files, satellites, ships and aircraft go just
@@ -580,7 +585,8 @@ The first public build: everything below is new.
   and the third-party notices.
 - English text throughout, ready for translation (Qt Linguist).
 
-[Unreleased]: https://github.com/marutan/terrasoar/compare/v0.0.9...HEAD
+[Unreleased]: https://github.com/marutan/terrasoar/compare/v0.0.10...HEAD
+[0.0.10]: https://github.com/marutan/terrasoar/compare/v0.0.9...v0.0.10
 [0.0.9]: https://github.com/marutan/terrasoar/compare/v0.0.8...v0.0.9
 [0.0.8]: https://github.com/marutan/terrasoar/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/marutan/terrasoar/compare/v0.0.6...v0.0.7
