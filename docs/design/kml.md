@@ -551,7 +551,19 @@ with the one saved.
   selects it (`kmlEntryChosen()`), as a click on it does.
 - Dragging an entry into another folder of the same document in the
   layer tree moves the feature (a Places entry moves all the folder's
-  placemarks); ticking and renaming entries change the document (a name
+  placemarks). Dropped into another document, its placemarks, overlays
+  and folders are moved there (copied with Ctrl): the model doesn't move
+  the entries but asks the window (`LayerTreeModel::kmlTransferRequested`,
+  `MainWindow::transferKmlFeatures()`), which makes both documents
+  editable and copies each feature with `ts::kmlCopyFeatureInto()`: the
+  shared styles and style maps it uses go with it (an id the target has
+  already gets a new one, `id-2`, and the copy's URLs follow), and the
+  local files it uses are copied into the target's folder in the project
+  (`files/`). Then, for a move, the features are taken out of their
+  documents. The changes share an undo group (`KmlEditDocument::edit()`'s
+  group, `undoGroup()`, `redoGroup()`): Undo or Redo in either document
+  does both. KML Schemas aren't kept as such (ExtendedData is read as
+  name and value), so there are none to carry; ticking and renaming entries change the document (a name
   given for the entry's kind isn't taken as a rename). After
   each change the document's entries are made again from it, their
   layer sources carrying the revision (`"rev"`) so their providers and

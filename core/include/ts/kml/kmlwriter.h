@@ -26,6 +26,7 @@
 #define TS_KML_KMLWRITER_H
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include <QByteArray>
@@ -90,6 +91,22 @@ uint64_t kmlTextHash(const QString& text);
  * kept as @p document's, so it is written as it was read.
  */
 KmlDocument kmlExtract(const KmlDocument& document, const QString& featurePath);
+
+/**
+ * Copies the feature at @p featurePath of @p from (with what is inside it)
+ * into the container @p folder of @p into at @p row (at the end if out of
+ * range), written anew (no source kept); returns its path in @p into, or
+ * empty if it can't go there. The shared styles and style maps of @p from
+ * it uses go with it into @p into's Document; one whose id @p into already
+ * has gets a new id (`id-2`, …), and the copy's style URLs follow. Each
+ * local file it uses (icons, pictures), found through @p from, is given to
+ * @p relocate, which puts it where @p into can use it and returns the
+ * address the copy gives it (empty keeps the address as it was).
+ */
+QString kmlCopyFeatureInto(
+    const KmlDocument& from, const QString& featurePath, KmlDocument& into,
+    const QString& folder, int32_t row,
+    const std::function<QString(const QString& where)>& relocate);
 
 /**
  * Returns a document named @p name holding a placemark for each of

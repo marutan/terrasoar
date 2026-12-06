@@ -40,7 +40,10 @@ the model (`canDropMimeData()`):
 
 - what isn't KML can never go inside KML;
 - a KML document's entry can go anywhere that isn't KML;
-- an entry inside a document moves only within that document.
+- an entry inside a document moves only within KML: within its
+  document, or into another one, which the window does by changing the
+  documents (`kmlTransferRequested()`, a copy with Ctrl; the only copy
+  drag and drop allows).
 
 New entries go where `insertionPoint()` says: at the top of a selected
 folder, else above the selected entry, else at the top of the project;

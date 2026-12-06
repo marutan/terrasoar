@@ -1844,6 +1844,67 @@ private slots:
     validate(ts::writeKml(read(QStringLiteral("everything.kml"))));
   }
 
+  void copyFeatureInto()
+  {
+    // A feature copied into another document takes the shared styles it
+    // uses; ids the target has already are renamed, and its URLs follow.
+    QString error;
+    const QByteArray fromKml =
+        "<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document>"
+        "<Style id=\"s\"><LineStyle><width>3</width></LineStyle></Style>"
+        "<StyleMap id=\"m\"><Pair><key>normal</key><styleUrl>#s</styleUrl>"
+        "</Pair></StyleMap>"
+        "<Folder><name>F</name>"
+        "<Placemark><name>P</name><styleUrl>#m</styleUrl>"
+        "<Point><coordinates>1,2</coordinates></Point></Placemark>"
+        "<GroundOverlay><name>O</name><Icon><href>pic.png</href></Icon>"
+        "<LatLonBox><north>1</north><south>0</south><east>1</east>"
+        "<west>0</west></LatLonBox></GroundOverlay>"
+        "</Folder></Document></kml>";
+    const QByteArray intoKml =
+        "<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document>"
+        "<Style id=\"s\"><LineStyle><width>9</width></LineStyle></Style>"
+        "<Folder><name>Here</name></Folder></Document></kml>";
+    const std::optional<ts::KmlDocument> from =
+        ts::parseKml(fromKml, QStringLiteral("/from"), &error);
+    std::optional<ts::KmlDocument> into =
+        ts::parseKml(intoKml, QStringLiteral("/into"), &error);
+    if (!from || !into) {
+      QFAIL(qPrintable(error));
+    }
+    QStringList relocated;
+    const QString added = ts::kmlCopyFeatureInto(
+        *from, QStringLiteral("0"), *into, QStringLiteral("0"), 0,
+        [&relocated](const QString& where) {
+          relocated << where;
+          return QStringLiteral("files/pic.png");
+        });
+    QCOMPARE(added, QStringLiteral("0.0"));
+    const ts::KmlFeature* folder = ts::kmlFeatureAt(*into, added);
+    if (folder == nullptr || folder->children.size() != 2) {
+      QFAIL("the folder wasn't copied");
+    }
+    // "s" was taken: the copy's is "s-2"; "m" wasn't, but follows it.
+    QVERIFY(into->findStyle(QStringLiteral("s-2")) != nullptr);
+    const ts::KmlStyleMap* map = into->findStyleMap(QStringLiteral("m"));
+    QCOMPARE(map != nullptr ? map->normalUrl : QString(),
+             QStringLiteral("#s-2"));
+    QCOMPARE(folder->children.at(0).styleUrl, QStringLiteral("#m"));
+    // The target's own "s" is as it was.
+    const ts::KmlStyle* own = into->findStyle(QStringLiteral("s"));
+    if (own == nullptr || !own->line) {
+      QFAIL("the target's own style lost its line");
+    }
+    QCOMPARE(own->line->width, 9.0);
+    // Files are put where the target wants them.
+    QCOMPARE(relocated, QStringList{QStringLiteral("/from/pic.png")});
+    QCOMPARE(folder->children.at(1).iconHref, QStringLiteral("files/pic.png"));
+    // Nowhere to go: nothing changes.
+    QVERIFY(ts::kmlCopyFeatureInto(*from, QStringLiteral("0"), *into,
+                                   QStringLiteral("0.0.0"), 0, nullptr)
+                .isEmpty());
+  }
+
   void writeFolder()
   {
     // Unpacked as a KMZ holds it: doc.kml, the files it uses beside it or

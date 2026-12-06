@@ -129,7 +129,9 @@ struct LayerStack {
  *
  * KML: an entry marked KmlKind::Document (setKmlDocument()) and
  * everything below it are KML. What isn't KML can't go inside KML, and a
- * KML entry inside a document can move only within that document.
+ * KML entry inside a document can go only into KML: dropped into another
+ * document, it is a transfer the window makes (kmlTransferRequested()),
+ * moved or, with Ctrl, copied.
  *
  * @guithread
  */
@@ -212,22 +214,28 @@ public:
   Qt::ItemFlags flags(const QModelIndex& index) const override;
   /**
    * Refuses drops that break the tree's rules: beside the project entry,
-   * into KML for what isn't KML, and out of its document for KML inside
-   * one.
+   * into KML for what isn't KML, out of KML for KML inside a document,
+   * and copies of anything but KML features into another document.
    */
   bool canDropMimeData(const QMimeData* data, Qt::DropAction action,
                        int32_t row, int32_t column,
                        const QModelIndex& parent) const override;
-  /** Returns Qt::MoveAction. */
+  /**
+   * Returns Qt::MoveAction and Qt::CopyAction (copying is only of KML
+   * features into another document).
+   */
   Qt::DropActions supportedDropActions() const override;
+  /** Returns Qt::MoveAction and Qt::CopyAction. */
+  Qt::DropActions supportedDragActions() const override;
   /** Returns the layer-node MIME type. */
   QStringList mimeTypes() const override;
   /** Returns the ids of @p indexes as MIME data. */
   QMimeData* mimeData(const QModelIndexList& indexes) const override;
   /**
-   * Moves the dragged entries to @p row under @p parent. Returns false
-   * even when it moved them, so that the view doesn't remove the source
-   * rows a second time.
+   * Moves the dragged entries to @p row under @p parent, or asks for a
+   * transfer of KML features into another document
+   * (kmlTransferRequested()). Returns false even when it moved them, so
+   * that the view doesn't remove the source rows a second time.
    */
   bool dropMimeData(const QMimeData* data, Qt::DropAction action, int32_t row,
                     int32_t column, const QModelIndex& parent) override;
@@ -371,6 +379,15 @@ signals:
    */
   void renamed(const QModelIndex& index, const QString& oldName);
 
+  /**
+   * KML features @p ids were dropped into another document's entry
+   * @p parent at @p row, to be moved there (copied if @p copy): the
+   * documents change, then their entries are made again. Nothing in the
+   * tree has moved.
+   */
+  void kmlTransferRequested(const QStringList& ids, const QModelIndex& parent,
+                            int32_t row, bool copy);
+
 private:
   struct Node;
 
@@ -390,6 +407,8 @@ private:
   Node* top() const;
   /** Whether the entries @p ids may go under @p parent. */
   bool canMoveInto(const QStringList& ids, const QModelIndex& parent) const;
+  /** Whether KML features of @p ids go into another document's @p parent. */
+  bool isTransfer(const QStringList& ids, const QModelIndex& parent) const;
 
   std::unique_ptr<Node> m_root;
   /** The project entry, a child of m_root; null for none. */

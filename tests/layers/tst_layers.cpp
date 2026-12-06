@@ -237,7 +237,7 @@ private slots:
     QCOMPARE(nameAt(model, 0), QStringLiteral("x"));
     // A copy drop is refused.
     QVERIFY(!model.dropMimeData(data.get(), Qt::CopyAction, 0, 0, {}));
-    QCOMPARE(model.supportedDropActions(), Qt::MoveAction);
+    QCOMPARE(model.supportedDropActions(), Qt::MoveAction | Qt::CopyAction);
   }
 
   void projectRoot()
@@ -347,10 +347,27 @@ private slots:
     // A document: anywhere not KML.
     QVERIFY(canDrop(b, folder));
     QVERIFY(!canDrop(b, a));
-    // Inside a document: only within it.
+    // Inside a document: within it, or into another one as a transfer
+    // the window makes (moved or copied); never out of KML.
     QVERIFY(canDrop(place, a));
-    QVERIFY(!canDrop(place, b));
+    QVERIFY(canDrop(place, b));
     QVERIFY(!canDrop(place, folder));
+    {
+      QSignalSpy transfers(&model, &ts::LayerTreeModel::kmlTransferRequested);
+      const std::unique_ptr<QMimeData> placeData(
+          model.mimeData({QModelIndex(place)}));
+      QVERIFY(model.canDropMimeData(placeData.get(), Qt::CopyAction, 0, 0, b));
+      QVERIFY(!model.dropMimeData(placeData.get(), Qt::CopyAction, 0, 0, b));
+      QCOMPARE(transfers.size(), 1);
+      QCOMPARE(transfers.at(0).at(3).toBool(), true);
+      // Nothing moved in the tree: the window changes the documents.
+      QCOMPARE(model.kmlDocument(place), QModelIndex(a));
+      // Copies of anything else are refused.
+      const std::unique_ptr<QMimeData> layerData(
+          model.mimeData({QModelIndex(layer)}));
+      QVERIFY(!model.canDropMimeData(layerData.get(), Qt::CopyAction, 0, 0,
+                                     folder));
+    }
     // A drop refused moves nothing.
     const std::unique_ptr<QMimeData> data(model.mimeData({QModelIndex(layer)}));
     model.dropMimeData(data.get(), Qt::MoveAction, 0, 0, a);

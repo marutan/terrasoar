@@ -364,6 +364,17 @@ public:
    */
   const KmlFeature* kmlEntryFeature(const QString& nodeId) const;
 
+  /**
+   * Moves (or, if @p copy, copies) the KML features of entries @p ids
+   * into the document entry or folder @p parent at @p row: dropped there
+   * from other documents. Both documents are made editable; their changes
+   * share an undo group, so Undo in either undoes both. The styles the
+   * features use go with them, and the files they use are copied into the
+   * target's folder in the project.
+   */
+  void transferKmlFeatures(const QStringList& ids, const QModelIndex& parent,
+                           int32_t row, bool copy);
+
   /** Undoes the active document's last change. */
   bool undoKml();
 
@@ -796,6 +807,31 @@ private:
   QModelIndex selectedKmlRoot() const;
   /** @p path relative to the project if it is the project's KML, else as is. */
   QString projectKmlPath(const QString& path) const;
+  /** Undoes (or redoes) the active document's change, and its group's. */
+  bool undoOrRedoKml(bool undo);
+  /**
+   * The address a KML file at @p where gets in a document whose folder is
+   * @p targetDir (copied into its files/; empty dir: none, the address as
+   * it is). Empty keeps the address the feature had.
+   */
+  static QString relocatedKmlFile(const QString& where,
+                                  const QString& targetDir);
+  /**
+   * The documents' own features among entries @p ids that are not in the
+   * document whose entry is @p targetRootId: (root entry id, feature
+   * path) pairs, for transferKmlFeatures().
+   */
+  std::vector<std::pair<QString, QString>>
+  kmlFeaturesFromOthers(const QStringList& ids,
+                        const QString& targetRootId) const;
+  /**
+   * Takes the features at the paths of @p fromKeys (document key → paths)
+   * out of their documents, as one edit each in undo group @p group.
+   */
+  void takeKmlFeatures(std::map<QString, std::vector<QString>>& fromKeys,
+                       int64_t group);
+  /** Whether KML feature path @p a comes after @p b in its document. */
+  static bool kmlPathAfter(const QString& a, const QString& b);
   /**
    * Writes the project's own KML documents that changed, each to its
    * folder; false and @p errorString if one couldn't be.
@@ -1147,6 +1183,8 @@ private:
   QAction* m_kmlUndoAction = nullptr;
   QAction* m_kmlRedoAction = nullptr;
   QAction* m_kmlExportAction = nullptr;
+  /** The last undo group given to a change of several documents. */
+  int64_t m_kmlEditGroup = 0;
   IconCache* m_icons = nullptr;
   KmlLinks* m_kmlLinks = nullptr;
   /** Waits for the view to stop before checking KML Regions. */
