@@ -525,6 +525,12 @@ void LayerTreeDock::setDoubleClickAction(
   m_doubleClick = std::move(action);
 }
 
+void LayerTreeDock::setAddFolderAction(
+    std::function<bool(const QModelIndex&)> action)
+{
+  m_addFolder = std::move(action);
+}
+
 QModelIndex LayerTreeDock::currentIndex() const
 {
   return m_view->currentIndex();
@@ -596,6 +602,9 @@ QMenu* LayerTreeDock::contextMenu(const QModelIndex& index)
   connect(addFolder, &QAction::triggered, this, [this, at]() {
     if (at.isValid()) {
       m_view->setCurrentIndex(at);
+      if (m_addFolder && m_addFolder(at)) {
+        return; // added where the entry is (in its KML document)
+      }
     }
     addCollection();
   });

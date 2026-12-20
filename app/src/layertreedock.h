@@ -122,6 +122,13 @@ public:
           actions);
 
   /**
+   * Sets what the context menu's Add Folder does for an entry: true when
+   * it added the folder itself (into a KML document, say), false to add a
+   * folder to the project as usual.
+   */
+  void setAddFolderAction(std::function<bool(const QModelIndex&)> action);
+
+  /**
    * Returns the context menu for @p index: the node's actions, then its
    * Time menu, then Add Folder; null for no entry.
    */
@@ -210,6 +217,7 @@ private:
   std::function<std::vector<QAction*>(const QModelIndex&, QObject*)>
       m_nodeActions;
   std::function<bool(const QModelIndex&)> m_doubleClick;
+  std::function<bool(const QModelIndex&)> m_addFolder;
   QToolButton* m_addLayerButton = nullptr;
   QMenu* m_addLayerMenu = nullptr;
   QPushButton* m_addCollectionButton = nullptr;

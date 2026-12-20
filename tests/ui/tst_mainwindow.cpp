@@ -703,6 +703,50 @@ private:
   QTemporaryDir m_projects;
 
   /**
+   * kmlEditing(), continued: the tree's Add Folder on an entry in the
+   * document adds a folder to the document, in that entry's folder, not
+   * one to the project.
+   */
+  void treeAddFolderInKml(ts::MainWindow& window,
+                          const ts::KmlEditDocument* document,
+                          const QString& key)
+  {
+    ts::LayerTreeModel* model = window.layerModel();
+    ts::LayerTreeDock* dock = window.findChild<ts::LayerTreeDock*>();
+    if (dock == nullptr) {
+      QFAIL("no layer dock");
+    }
+    // The placemark in folder "3" (adding it made the entries again).
+    const QModelIndex placemark =
+        model->index(0, 0, model->index(3, 0, topRow(model, 0)));
+    QVERIFY(placemark.isValid());
+    const int32_t topRows = model->rowCount(QModelIndex());
+    QMenu* menu = dock->contextMenu(placemark);
+    if (menu == nullptr) {
+      QFAIL("no menu");
+    }
+    QAction* addFolder =
+        menu->findChild<QAction*>(QStringLiteral("addTreeFolderAction"));
+    if (addFolder == nullptr) {
+      QFAIL("no Add Folder");
+    }
+    addFolder->trigger();
+    QCOMPARE(model->rowCount(QModelIndex()), topRows);
+    const ts::KmlFeature& inFolder = document->document().root.children.at(3);
+    QCOMPARE(inFolder.children.size(), std::size_t{2});
+    QCOMPARE(inFolder.children.at(1).kind, ts::KmlFeature::Kind::Folder);
+    QCOMPARE(window.selectedKmlFeature().value_or(QString()),
+             QStringLiteral("3.1"));
+    // Gone again, so what follows is as it was.
+    QVERIFY(window.undoKml());
+    QCOMPARE(document->document().root.children.at(3).children.size(),
+             std::size_t{1});
+    // As before: the document's entry current, the placemark selected.
+    dock->setCurrentIndex(topRow(model, 0));
+    window.selectKmlFeature(key, QStringLiteral("3.0"));
+  }
+
+  /**
    * The overlay of kmlEditing() (entry "overlay" under @p root, the
    * rectangle @p box reads) keeps the opacity it was given in the tree
    * when moved, turned or undone: its entry is made again from the
@@ -5434,6 +5478,10 @@ private slots:
     QVERIFY(window.addKmlPlacemark(ts::LonLat{5.0, 5.0}));
     QCOMPARE(window.selectedKmlFeature().value_or(QString()),
              QStringLiteral("3.0"));
+    treeAddFolderInKml(window, document, key);
+    if (QTest::currentTestFailed()) {
+      return;
+    }
     // A ground overlay over a rectangle.
     QVERIFY(window.addKmlGroundOverlay(
         QStringLiteral(TS_TEST_DATA_DIR "/kml/images/overlay.png"),
