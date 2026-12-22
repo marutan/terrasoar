@@ -7,6 +7,12 @@ All notable changes to Terra Soar. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Add Folder in the Layers panel's right-click menu, on an entry in a KML
+  file, adds a folder to that KML file (where the entry is) instead of to
+  the project.
+
 ## [0.0.10] – 2026-12-06
 
 ### Added

@@ -484,6 +484,17 @@ MainWindow::MainWindow(QWidget* parent)
   m_layerDock->setNodeActions([this](const QModelIndex& index, QObject* owner) {
     return nodeActions(index, owner);
   });
+  // Add Folder on a KML entry adds a folder to its document, not to the
+  // project.
+  m_layerDock->setAddFolderAction([this](const QModelIndex& index) {
+    const QString id =
+        m_layers->data(index, LayerTreeModel::NodeIdRole).toString();
+    if (m_kmlNodes.count(id) == 0) {
+      return false;
+    }
+    addKmlFolder();
+    return true;
+  });
   // Double-clicking a KML entry flies there, as in Google Earth.
   m_layerDock->setDoubleClickAction([this](const QModelIndex& index) {
     const std::optional<CameraPose> pose = kmlNodePose(
